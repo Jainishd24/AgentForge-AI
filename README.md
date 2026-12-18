@@ -19,7 +19,6 @@ Built with **Next.js 16, React 19, TypeScript, LangChain and OpenRouter**, the a
 | Dashboard |
 
 <img width="1917" height="915" alt="image" src="https://github.com/user-attachments/assets/f8db3ad7-873d-4df5-8de0-42e7c2b3fd0b" />
-
 ---
 
 ## 📌 Table of Contents
