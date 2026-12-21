@@ -1,32 +1,66 @@
 # AgentForge AI
 
-Ask questions about a document and inspect the passages behind the answer. AgentForge AI pairs a Next.js chat workspace with page-aware PDF extraction, local retrieval and streaming responses through OpenRouter.
+**Ask a question, read the answer, and check the exact passage it came from.**
 
-[Open the workspace](https://multi-agent-ai-rust.vercel.app/) · [Try the sample PDF](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind) · [Read the sample](public/Wind-farm-review.pdf)
+AgentForge AI is a document chat workspace for PDFs, Markdown, and plain text. It uses retrieval-augmented generation (RAG) to answer questions with numbered sources. You can also search a document or build a page-by-page table without waiting for a model.
+
+[**Live demo**](https://multi-agent-ai-rust.vercel.app/) · [**Try the sample PDF**](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind) · [View the original report](public/Wind-farm-review.pdf)
 
 ## Try it in a minute
 
-1. Choose **Try a sample PDF** to process a three-page fictional wind farm report.
-2. Ask **How much did energy output increase?** Open the numbered source and check the **18%** figure on page 2.
-3. Switch to **Search** and ask **What caused downtime?** Page 3 describes a gearbox inspection. Search uses the extracted passages in the current tab without calling a model.
-4. Start another chat, return to the first, then export its conversation and sources as a text file.
+Open the [three-page wind farm report](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind) in the workspace. No sign-up or personal document is needed.
 
-## How it works
+| Mode | Try this prompt | What to check |
+| --- | --- | --- |
+| Ask AI | How much did energy output increase? | Open the source on **page 2**. Output rose from 50 to 59 GWh, an **18%** increase. |
+| Search | What caused downtime? | **Page 3** describes a gearbox inspection and six hours of downtime. |
+| Ask AI | Create a table summarizing the entire document. | The overview includes one row for each of the three readable pages. |
 
-| Stage | Implementation |
+Start a second chat, then switch back to the first. Each chat keeps its own document and messages. **Export** saves the conversation and its sources as a text file.
+
+## How a question becomes an answer
+
+```mermaid
+flowchart TD
+    A[PDF, Markdown or TXT] --> B[Server extracts text and splits pages]
+    B --> C[Browser keeps passages in the active chat]
+    C --> D{What did the reader ask for?}
+    D -->|Full document table| E[Build an overview locally]
+    D -->|Search or question| F[Rank passages with BM25]
+    F -->|Search| G[Show matching passages]
+    F -->|Ask AI with matches| H[Send up to five passages to the chat API]
+    H --> I[OpenRouter streams an answer]
+    I --> J[Open citations in the original text]
+```
+
+### Retrieval and citations
+
+1. **Extract.** The [upload route](app/api/upload/route.ts) uses [pdf2json](lib/document/extract.ts) to read selectable PDF text. Blank pages retain their positions so page references stay aligned with the PDF.
+2. **Split.** LangChain’s [RecursiveCharacterTextSplitter](lib/document/splitter.ts) processes each page independently, targeting 1,100 characters per chunk with 160 characters of overlap.
+3. **Rank.** The [BM25 retriever](lib/document/retriever.ts) scores unique passages in the browser. Follow-up questions can reuse terms from the previous question. This keeps retrieval local after upload and avoids a separate vector database.
+4. **Generate.** The [chat route](app/api/chat/route.ts) validates the question, recent context, and selected passages. It calls OpenRouter on the server and streams text to the browser. Each numbered citation opens the corresponding passage.
+
+**Why two summary paths?** A focused question benefits from a small set of relevant passages. A request for a full-document table needs broader coverage. The [overview builder](lib/document/overview.ts) visits every readable PDF page and selects text for each row. For TXT and Markdown it groups content by passage. Ordinary AI summaries use a sample of passages and may omit details.
+
+### When the model is slow or unavailable
+
+The workspace immediately displays a [locally selected quotation](lib/document/quotes.ts) while the model starts. If generation fails, the reader can inspect the quote, open its source, or retry. The interface labels quotes separately from generated answers. A quote may answer only part of a question.
+
+If no passage matches, the app asks for more specific wording. Search matches words, so a term from the document can work better than a synonym. General chat is available without a file and requires a working model.
+
+## Technology
+
+| Area | Tools |
 | --- | --- |
-| Upload | The Node.js upload route accepts PDF, TXT and Markdown files. `pdf2json` extracts PDF text and retains original page numbers, including gaps for blank pages. |
-| Chunking | LangChain's `RecursiveCharacterTextSplitter` splits each page independently using a 1,100-character target and 160-character overlap. |
-| Retrieval | The browser ranks unique passages with BM25. It uses word frequencies, document frequency and length normalization. A follow-up can draw terms from the previous question. Broad summaries sample across the document. |
-| Answer | The browser sends up to five passages with the question and recent questions to `/api/chat`. The route validates the input, builds a source-numbered prompt and calls OpenRouter through the OpenAI-compatible SDK. |
-| Streaming | The server translates provider events into newline-delimited JSON. A streaming UTF-8 decoder handles partial characters. Visitors can stop generation, retry, copy or open a source. |
-| Workspace | React, TypeScript, Tailwind CSS and shadcn/ui provide the responsive interface. Zustand isolates messages and source text by chat. The theme toggle uses next-themes. |
+| Interface | Next.js App Router, React, TypeScript, Tailwind CSS, shadcn/ui |
+| Workspace | Zustand, browser session storage, next-themes, React Markdown |
+| Document processing | pdf2json, LangChain text splitters, BM25 |
+| AI and streaming | OpenRouter, OpenAI-compatible SDK, Zod, Web Streams |
+| Testing and deployment | Node.js test runner, Playwright, Vercel |
 
-With no attachment, the app supports general chat with recent message history. With an attachment, an unmatched question stops before model generation. Document chat immediately shows a cited excerpt while the model starts. If generation stalls or fails, the workspace keeps a clearly labelled quote and lets you retry. Quotes are selected locally from retrieved passages and may only partially answer a question.
+## Run locally
 
-## Local development
-
-Use Node.js 22.13+ and npm. Node.js 24 is used for verification.
+Use Node.js 22.13 or newer and npm. The project has been tested with Node.js 24.
 
 ```bash
 git clone https://github.com/Jainishd24/AgentForge-AI.git
@@ -35,18 +69,21 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Upload and passage search work without a key. For generated answers, copy `.env.example` to `.env.local`, set both values and restart the server.
+Open [localhost:3000](http://localhost:3000). You can upload documents, search passages, and create overview tables without an API key.
 
-| Variable | Value |
+### Enable generated answers
+
+Copy [`.env.example`](.env.example) to `.env.local`, set the following values, then restart the development server.
+
+| Variable | Purpose |
 | --- | --- |
-| `OPENROUTER_API_KEY` | A server-side key for the OpenRouter account |
-| `OPENROUTER_MODEL` | An available model identifier from the [OpenRouter model catalogue](https://openrouter.ai/models) |
+| `OPENROUTER_API_KEY` | A server-side [OpenRouter API key](https://openrouter.ai/keys) |
+| `OPENROUTER_MODEL` | A model ID from the [OpenRouter catalogue](https://openrouter.ai/models) |
+| `OPENROUTER_DISABLE_FALLBACK` | Optional. Set to `1` to use only your configured model. |
 
-If the configured model is unavailable or its provider fails to deliver initial text, the app can retry once through OpenRouter with [the free model router](https://openrouter.ai/openrouter/free). OpenRouter selects a compatible free model, which can vary by request. The backup receives the same question, recent context and selected passages. It shares the original request deadline. Authentication, credits, permission and rate-limit failures do not trigger a retry. Set `OPENROUTER_DISABLE_FALLBACK=1` to use only the configured model. Free model availability and usage limits vary. Document search runs locally after extraction and remains available when generation fails.
+Keep credentials out of Git and never prefix them with `NEXT_PUBLIC_`. On eligible failures before the first answer text, the [provider client](lib/ai/openrouter.ts) can make one attempt through [OpenRouter’s free router](https://openrouter.ai/openrouter/free). The backup receives the same selected context. Model availability and usage limits vary.
 
-Keep these values out of source control. Never use a `NEXT_PUBLIC_` prefix for either variable.
-
-## Checks
+## Tests
 
 ```bash
 npm run check
@@ -54,22 +91,19 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The first command runs ESLint, TypeScript, Node tests and an optimized Next.js build. Browser tests run against that build with provider credentials disabled. They cover document chat, source selection, failed uploads, tab persistence, download contents, phone navigation, themes, cancellation, retry and concurrent conversations. Tests simulate provider responses and do not consume API credits.
-
-To run the production build locally, use `npm start` after `npm run build`.
-
-## Deploy on Vercel
-
-Use the existing Vercel project linked to [Jainishd24/AgentForge-AI](https://github.com/Jainishd24/AgentForge-AI). Keep the assigned domain and production branch. Set both server variables in the environments that should generate answers and redeploy after changing them. Test a preview with a sample question before promoting the release.
-
-When a model request fails, check Vercel function logs for `agentforge.chat`. The app records a category and, when available, the provider status. Categories distinguish missing configuration, rejected credentials, insufficient credits, permissions, model selection, rate limits and upstream availability. Rate-limit logs distinguish an explicit daily or minute limit from a generic upstream rejection or an unspecified limit. See [OpenRouter error handling](https://openrouter.ai/docs/api-reference/errors).
+`npm run check` runs ESLint, TypeScript, unit and API tests, and a production build. Playwright uses that build with provider credentials disabled. The [test suite](tests) covers PDF extraction, retrieval, 20-page overview tables, interrupted streams, chat isolation, export, mobile navigation, and theme persistence.
 
 ## Data handling and limits
 
-- One file per conversation. The upload limit is 4 MB, 250 PDF pages and 300,000 extracted characters. Use searchable PDFs. Scanned images need OCR first. Password-protected PDFs and DOCX files are unsupported.
-- The server receives the file to extract text. The app does not write uploaded files to a database. Chats and extracted text use browser session storage when available. Export before closing the tab. Avoid sensitive documents on shared devices.
-- Asking AI shares selected passages and recent questions with OpenRouter and its model provider. General chat sends recent messages. The app does not log document previews, prompts or raw provider errors.
-- Retrieval is lexical. Synonyms, complex tables and multi-column PDFs can produce incomplete results. A source number points to a retrieved passage. Verify claims against the underlying text. Long summaries cover selected passages.
-- The in-memory rate guard limits bursts on each server instance. A public deployment should also have provider spending limits and, where needed, shared rate limiting. This demo has no account-level authentication.
+- **Uploads** are limited to one file per chat, 4 MB, 250 PDF pages, and 300,000 extracted characters. Scans need OCR first. Complex layouts can affect reading order.
+- **Storage** is scoped to the browser tab when session storage is available. The server processes uploads without saving them to a document database. Export before closing the tab.
+- **Model requests** include the question, selected passages, and recent questions for document chat. General chat sends recent messages. Avoid uploading sensitive material to the public demo.
+- **Public deployments** use a per-instance request limit. The demo has no account-level authentication. Configure provider spending limits and shared rate limiting for heavier traffic.
 
-Built by [Jainish Devpura](https://github.com/Jainishd24) · [LinkedIn](https://www.linkedin.com/in/jainish-devpura/) · [MIT license](LICENSE)
+## Deployment
+
+The [live workspace](https://multi-agent-ai-rust.vercel.app/) runs on Vercel from `master`. Configure the server variables in Vercel for each environment that needs AI answers. After changing them, redeploy and run the sample questions above. For provider issues, filter function logs by `agentforge.chat` to see the failure category and available status code.
+
+---
+
+Built by [Jainish Devpura](https://github.com/Jainishd24) · [LinkedIn](https://www.linkedin.com/in/jainish-devpura/) · [MIT License](LICENSE)
