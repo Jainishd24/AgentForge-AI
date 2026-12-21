@@ -77,7 +77,7 @@ export function buildMessages({
   ];
 }
 
-const FREE_BACKUP_MODEL = "google/gemma-4-26b-a4b-it:free";
+const FREE_BACKUP_MODEL = "google/gemma-4-31b-it:free";
 
 // Only retry a model or provider rejection before any stream is returned.
 // Never replay a refused, rate-limited or interrupted stream.
@@ -141,6 +141,20 @@ export function recordFailure(error: unknown) {
               : status === 502 || status === 503
                 ? "provider"
                 : "connection_or_stream";
-  console.warn("agentforge.chat", { category, status });
+  if (status === 429 && error instanceof OpenAI.APIError) {
+    // Only classify explicit limit signals. Never log provider metadata.
+    const limit = /free-models-per-day|daily (?:limit|quota)/i.test(
+      error.message,
+    )
+      ? "daily"
+      : /free-models-per-min|per minute/i.test(error.message)
+        ? "minute"
+        : /^429 provider returned error$/i.test(error.message.trim())
+          ? "upstream"
+          : "unspecified";
+    console.warn("agentforge.chat", { category, status, limit });
+  } else {
+    console.warn("agentforge.chat", { category, status });
+  }
   return status;
 }

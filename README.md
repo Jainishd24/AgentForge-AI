@@ -42,7 +42,7 @@ Open [localhost:3000](http://localhost:3000). Upload and passage search work wit
 | `OPENROUTER_API_KEY` | A server-side key for the OpenRouter account |
 | `OPENROUTER_MODEL` | An available model identifier from the [OpenRouter model catalogue](https://openrouter.ai/models) |
 
-If the configured model is unavailable or its provider rejects the request before streaming begins, the app can retry once through OpenRouter with [Gemma 4 26B A4B (free)](https://openrouter.ai/google/gemma-4-26b-a4b-it:free). The backup receives the same question, recent context and selected passages. It shares the original request deadline. Authentication, credits, permission and rate-limit failures do not trigger a retry. Set `OPENROUTER_DISABLE_FALLBACK=1` to use only the configured model.
+If the configured model is unavailable or its provider rejects the request before streaming begins, the app can retry once through OpenRouter with [Gemma 4 31B (free)](https://openrouter.ai/google/gemma-4-31b-it:free). The backup receives the same question, recent context and selected passages. It shares the original request deadline. Authentication, credits, permission and rate-limit failures do not trigger a retry. Set `OPENROUTER_DISABLE_FALLBACK=1` to use only the configured model.
 
 Keep these values out of source control. Never use a `NEXT_PUBLIC_` prefix for either variable.
 
@@ -62,7 +62,7 @@ To run the production build locally, use `npm start` after `npm run build`.
 
 Use the existing Vercel project linked to [Jainishd24/AgentForge-AI](https://github.com/Jainishd24/AgentForge-AI). Keep the assigned domain and production branch. Set both server variables in the environments that should generate answers and redeploy after changing them. Test a preview with a sample question before promoting the release.
 
-When a model request fails, check Vercel function logs for `agentforge.chat`. The app records a category and, when available, the provider status. Categories distinguish missing configuration, rejected credentials, insufficient credits, permissions, model selection, rate limits and upstream availability. See [OpenRouter error handling](https://openrouter.ai/docs/api-reference/errors).
+When a model request fails, check Vercel function logs for `agentforge.chat`. The app records a category and, when available, the provider status. Categories distinguish missing configuration, rejected credentials, insufficient credits, permissions, model selection, rate limits and upstream availability. Rate-limit logs distinguish an explicit daily or minute limit from a generic upstream rejection or an unspecified limit. See [OpenRouter error handling](https://openrouter.ai/docs/api-reference/errors).
 
 ## Data handling and limits
 

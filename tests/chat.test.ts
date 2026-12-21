@@ -151,7 +151,12 @@ test("a provider error is classified without logging request text, keys or the r
     "fetch",
     async () =>
       new Response(
-        JSON.stringify({ error: { message: "private provider echo" } }),
+        JSON.stringify({
+          error: {
+            message:
+              "Rate limit exceeded: free-models-per-day. private provider echo",
+          },
+        }),
         { status: 429, headers: { "content-type": "application/json" } },
       ),
   );
@@ -168,6 +173,7 @@ test("a provider error is classified without logging request text, keys or the r
       JSON.stringify(logs.mock.calls.map((call) => call.arguments)) +
       (await result.text());
     assert.match(output, /rate_limit/);
+    assert.match(output, /daily/);
     assert.doesNotMatch(
       output,
       /private provider echo|test-only-placeholder|50 GWh/,
@@ -223,7 +229,7 @@ test("retry a rejected provider once with identical evidence through the free mo
   assert.equal(await readAnswer(result, () => {}), "50 GWh [1]");
   assert.deepEqual(
     requests.map((r) => r.model),
-    ["demo/primary", "google/gemma-4-26b-a4b-it:free"],
+    ["demo/primary", "google/gemma-4-31b-it:free"],
   );
   assert.deepEqual(requests[0].messages, requests[1].messages);
   assert.equal(requests[1].stream, true);
@@ -270,7 +276,7 @@ test("do not replay invalid input, account restrictions, disabled fallback or a 
   assert.equal((await POST(request(question))).status, 502);
   assert.equal(fake.mock.calls.length, 7);
   delete process.env.OPENROUTER_DISABLE_FALLBACK;
-  process.env.OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free";
+  process.env.OPENROUTER_MODEL = "google/gemma-4-31b-it:free";
   assert.equal((await POST(request(question))).status, 502);
   assert.equal(fake.mock.calls.length, 8);
 });
