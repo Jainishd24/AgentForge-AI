@@ -14,7 +14,14 @@ export type Message = {
   text: string;
   sources?: Passage[];
   quotes?: Quote[];
-  status?: "writing" | "stopped" | "error" | "extract" | "quoted" | "no-match";
+  status?:
+    | "writing"
+    | "stopped"
+    | "error"
+    | "extract"
+    | "quoted"
+    | "no-match"
+    | "overview";
   note?: string;
 };
 
