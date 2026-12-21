@@ -77,6 +77,20 @@ export function buildMessages({
   ];
 }
 
+const FREE_BACKUP_MODEL = "google/gemma-4-26b-a4b-it:free";
+
+// Only retry a model or provider rejection before any stream is returned.
+// Never replay a refused, rate-limited or interrupted stream.
+function canUseBackup(error: unknown) {
+  if (!(error instanceof OpenAI.APIError)) return false;
+  if (error.status === 400) {
+    return /^400 (?:provider returned error$|invalid model\b|\S+ is not a valid model\b)/i.test(
+      error.message.trim(),
+    );
+  }
+  return [404, 502, 503].includes(error.status ?? 0);
+}
+
 export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
@@ -88,15 +102,26 @@ export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
     maxRetries: 0,
     timeout: 40_000,
   });
-  return client.chat.completions.create(
-    {
-      model,
-      messages: buildMessages(input),
-      stream: true,
-      max_tokens: 1200,
-    },
-    { signal },
-  );
+  const messages = buildMessages(input);
+  const complete = (id: string) =>
+    client.chat.completions.create(
+      { model: id, messages, stream: true, max_tokens: 1200 },
+      { signal },
+    );
+  try {
+    return await complete(model);
+  } catch (error) {
+    if (
+      signal.aborted ||
+      model === FREE_BACKUP_MODEL ||
+      process.env.OPENROUTER_DISABLE_FALLBACK === "1" ||
+      !canUseBackup(error)
+    ) {
+      throw error;
+    }
+    console.info("agentforge.chat", { category: "using_free_fallback" });
+    return complete(FREE_BACKUP_MODEL);
+  }
 }
 
 // Only log a fixed category and status. Provider errors can echo private input.

@@ -42,6 +42,8 @@ Open [localhost:3000](http://localhost:3000). Upload and passage search work wit
 | `OPENROUTER_API_KEY` | A server-side key for the OpenRouter account |
 | `OPENROUTER_MODEL` | An available model identifier from the [OpenRouter model catalogue](https://openrouter.ai/models) |
 
+If the configured model is unavailable or its provider rejects the request before streaming begins, the app can retry once through OpenRouter with [Gemma 4 26B A4B (free)](https://openrouter.ai/google/gemma-4-26b-a4b-it:free). The backup receives the same question, recent context and selected passages. It shares the original request deadline. Authentication, credits, permission and rate-limit failures do not trigger a retry. Set `OPENROUTER_DISABLE_FALLBACK=1` to use only the configured model.
+
 Keep these values out of source control. Never use a `NEXT_PUBLIC_` prefix for either variable.
 
 ## Checks
