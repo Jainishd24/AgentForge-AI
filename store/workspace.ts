@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Conversation, Message, SourceFile } from "@/types/chat";
 import { FALLBACK, MAX_QUESTION, SAMPLE_NAME } from "@/lib/document/limits";
 import { selectQuotes } from "@/lib/document/quotes";
+import { overview, wantsOverview } from "@/lib/document/overview";
 import { retrieve } from "@/lib/document/retriever";
 import { ChatError, readAnswer } from "@/lib/stream";
 
@@ -183,9 +184,14 @@ export async function ask(
     role: "user",
     text: question,
   };
-  const sources = chat.file
-    ? retrieve(chat.file.chunks, question, earlier.at(-2)?.text)
-    : undefined;
+  const table =
+    chat.file && !searchOnly && wantsOverview(question)
+      ? overview(chat.file)
+      : undefined;
+  const sources =
+    chat.file && !table
+      ? retrieve(chat.file.chunks, question, earlier.at(-2)?.text)
+      : undefined;
   const answer: Message = {
     id: crypto.randomUUID(),
     role: "assistant",
@@ -215,6 +221,7 @@ export async function ask(
   // Also bound browser waits when a connection stalls outside the API route.
   const deadline = AbortSignal.timeout(sources ? 32_000 : 55_000);
   try {
+    if (table) return patch({ text: table, status: "overview" });
     if (sources && !sources.length)
       return patch({ text: FALLBACK, status: "no-match" });
     if (sources && searchOnly) return patch({ status: "extract" });
