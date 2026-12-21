@@ -1,20 +1,23 @@
-export type Role = "user" | "assistant" | "system";
+export type Passage = { page: number; text: string };
+export type SourceFile = {
+  name: string;
+  pages: number;
+  chunks: Passage[];
+  sample?: boolean;
+};
 
-export interface ChatMessage {
+export type Message = {
   id: string;
   role: "user" | "assistant";
-  content: string;
-  createdAt: Date;
+  text: string;
+  sources?: Passage[];
+  status?: "writing" | "stopped" | "error" | "extract" | "no-match";
+  note?: string;
+};
 
-  liked?: boolean;
-  disliked?: boolean;
-}
-
-export interface ChatRequest {
-  message: string;
-  agent: "planner" | "research" | "developer" | "reviewer";
-}
-
-export interface ChatResponse {
-  message: ChatMessage;
-}
+export type Conversation = {
+  id: string;
+  title: string;
+  file?: SourceFile;
+  messages: Message[];
+};
