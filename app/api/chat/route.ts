@@ -86,7 +86,7 @@ export async function POST(request: Request) {
     const limited = recordFailure(error) === 429;
     return problem(
       limited
-        ? "The AI provider is busy. Try again in a minute."
+        ? "AI requests are temporarily limited. Please try again later."
         : "Could not reach the AI model. Please try again.",
       limited ? 429 : 502,
     );

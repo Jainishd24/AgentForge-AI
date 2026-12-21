@@ -77,6 +77,20 @@ export function buildMessages({
   ];
 }
 
+const FREE_BACKUP_MODEL = "openrouter/free";
+
+// Only retry a model or provider rejection before any stream is returned.
+// Never replay a refused, rate-limited or interrupted stream.
+function canUseBackup(error: unknown) {
+  if (!(error instanceof OpenAI.APIError)) return false;
+  if (error.status === 400) {
+    return /^400 (?:provider returned error$|invalid model\b|\S+ is not a valid model\b)/i.test(
+      error.message.trim(),
+    );
+  }
+  return [404, 502, 503].includes(error.status ?? 0);
+}
+
 export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
@@ -88,15 +102,26 @@ export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
     maxRetries: 0,
     timeout: 40_000,
   });
-  return client.chat.completions.create(
-    {
-      model,
-      messages: buildMessages(input),
-      stream: true,
-      max_tokens: 1200,
-    },
-    { signal },
-  );
+  const messages = buildMessages(input);
+  const complete = (id: string) =>
+    client.chat.completions.create(
+      { model: id, messages, stream: true, max_tokens: 1200 },
+      { signal },
+    );
+  try {
+    return await complete(model);
+  } catch (error) {
+    if (
+      signal.aborted ||
+      model === FREE_BACKUP_MODEL ||
+      process.env.OPENROUTER_DISABLE_FALLBACK === "1" ||
+      !canUseBackup(error)
+    ) {
+      throw error;
+    }
+    console.info("agentforge.chat", { category: "using_free_fallback" });
+    return complete(FREE_BACKUP_MODEL);
+  }
 }
 
 // Only log a fixed category and status. Provider errors can echo private input.
@@ -116,6 +141,20 @@ export function recordFailure(error: unknown) {
               : status === 502 || status === 503
                 ? "provider"
                 : "connection_or_stream";
-  console.warn("agentforge.chat", { category, status });
+  if (status === 429 && error instanceof OpenAI.APIError) {
+    // Only classify explicit limit signals. Never log provider metadata.
+    const limit = /free-models-per-day|daily (?:limit|quota)/i.test(
+      error.message,
+    )
+      ? "daily"
+      : /free-models-per-min|per minute/i.test(error.message)
+        ? "minute"
+        : /^429 provider returned error$/i.test(error.message.trim())
+          ? "upstream"
+          : "unspecified";
+    console.warn("agentforge.chat", { category, status, limit });
+  } else {
+    console.warn("agentforge.chat", { category, status });
+  }
   return status;
 }
