@@ -6,12 +6,15 @@ export type SourceFile = {
   sample?: boolean;
 };
 
+export type Quote = { text: string; source: number };
+
 export type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
   sources?: Passage[];
-  status?: "writing" | "stopped" | "error" | "extract" | "no-match";
+  quotes?: Quote[];
+  status?: "writing" | "stopped" | "error" | "extract" | "quoted" | "no-match";
   note?: string;
 };
 

@@ -79,9 +79,14 @@ export function buildMessages({
 
 const FREE_BACKUP_MODEL = "openrouter/free";
 
-// Only retry a model or provider rejection before any stream is returned.
+class EmptyStream extends Error {}
 // Never replay a refused, rate-limited or interrupted stream.
 function canUseBackup(error: unknown) {
+  if (
+    error instanceof EmptyStream ||
+    error instanceof OpenAI.APIConnectionError
+  )
+    return true;
   if (!(error instanceof OpenAI.APIError)) return false;
   if (error.status === 400) {
     return /^400 (?:provider returned error$|invalid model\b|\S+ is not a valid model\b)/i.test(
@@ -103,11 +108,56 @@ export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
     timeout: 40_000,
   });
   const messages = buildMessages(input);
-  const complete = (id: string) =>
-    client.chat.completions.create(
-      { model: id, messages, stream: true, max_tokens: 1200 },
-      { signal },
+  const complete = async (id: string) => {
+    const attempt = new AbortController();
+    const canRetry =
+      id !== FREE_BACKUP_MODEL &&
+      process.env.OPENROUTER_DISABLE_FALLBACK !== "1";
+    const timer = setTimeout(
+      () => attempt.abort(),
+      canRetry ? 10000 : input.sources ? 19000 : 32000,
     );
+    const combined = AbortSignal.any([signal, attempt.signal]);
+    try {
+      const stream = await client.chat.completions.create(
+        { model: id, messages, stream: true, max_tokens: 1200 },
+        { signal: combined },
+      );
+      const iterator = stream[Symbol.asyncIterator]();
+      while (true) {
+        const first = await iterator.next();
+        if (first.done || combined.aborted) throw new EmptyStream();
+        const choice = first.value.choices?.[0];
+        if (
+          choice?.delta?.refusal ||
+          choice?.finish_reason === "content_filter"
+        )
+          throw new Error("Filtered");
+        if (choice?.delta?.content?.trim()) {
+          return (async function* () {
+            try {
+              yield first.value;
+              while (true) {
+                const next = await iterator.next();
+                if (next.done) return;
+                yield next.value;
+              }
+            } finally {
+              await iterator.return?.();
+            }
+          })();
+        }
+        if (choice?.finish_reason) throw new EmptyStream();
+      }
+    } catch (error) {
+      const expired = attempt.signal.aborted;
+      attempt.abort();
+      if (expired && !signal.aborted) throw new EmptyStream();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
     return await complete(model);
   } catch (error) {

@@ -20,6 +20,18 @@ export default function Reply({
   const { status, text, sources = [], note } = message;
   const extract = status === "extract";
   const writing = status === "writing";
+  const quoting =
+    (status === "quoted" || (writing && !text.trim())) &&
+    !!message.quotes?.length;
+  function showSource(index: number) {
+    const item = document.getElementById(
+      message.id + "-" + index,
+    ) as HTMLDetailsElement | null;
+    if (!item) return;
+    item.open = true;
+    item.querySelector("summary")?.focus();
+    item.scrollIntoView({ block: "nearest" });
+  }
   const content = sources.length
     ? text.replace(/\[(\d+)\](?!\()/g, (_, num) =>
         sources[Number(num) - 1]
@@ -43,9 +55,13 @@ export default function Reply({
   return (
     <article className="text-[15px] leading-7">
       <div className="mb-2 flex items-center gap-2 text-sm font-bold">
-        {extract ? <Search size={18} /> : <Mark size={25} />}
-        {extract ? "Matching passages" : "AgentForge AI"}
-        {!writing && (text || extract) && (
+        {extract || quoting ? <Search size={18} /> : <Mark size={25} />}
+        {quoting
+          ? "From your document"
+          : extract
+            ? "Matching passages"
+            : "AgentForge AI"}
+        {!writing && (text || extract || quoting) && (
           <Button
             className="ml-auto"
             variant="ghost"
@@ -70,7 +86,29 @@ export default function Reply({
           {note} {extract ? "Showing original text instead." : ""}
         </p>
       )}
-      {writing && !text && (
+      {quoting && (
+        <div className="space-y-2">
+          {message.quotes?.map((q) => (
+            <p key={q.source} className="wrap-anywhere">
+              {q.text}{" "}
+              <button
+                type="button"
+                aria-label={"Show source " + q.source}
+                className="rounded bg-accent px-1.5 text-xs font-bold text-primary"
+                onClick={() => showSource(q.source)}
+              >
+                [{q.source}]
+              </button>
+            </p>
+          ))}
+          <p className="text-xs text-muted-foreground" role="status">
+            {writing
+              ? "Preparing an AI answer…"
+              : "AI unavailable · Quoted directly from the document"}
+          </p>
+        </div>
+      )}
+      {writing && !text && !quoting && (
         <p className="animate-pulse text-muted-foreground" role="status">
           Waiting for the model…
         </p>
@@ -87,14 +125,7 @@ export default function Reply({
               return (
                 <button
                   className="rounded bg-accent px-1.5 text-xs font-bold text-primary"
-                  onClick={() => {
-                    const item = document.getElementById(
-                      message.id + "-" + index,
-                    ) as HTMLDetailsElement;
-                    item.open = true;
-                    item.querySelector("summary")?.focus();
-                    item.scrollIntoView({ block: "nearest" });
-                  }}
+                  onClick={() => showSource(index)}
                   aria-label={"Show source " + index}
                 >
                   [{index}]
@@ -109,9 +140,9 @@ export default function Reply({
       {status === "stopped" && (
         <p className="text-sm text-muted-foreground">Generation stopped.</p>
       )}
-      {sources.length > 0 && file && !writing && (
+      {sources.length > 0 && file && (!writing || quoting) && (
         <div className="mt-3 space-y-2">
-          {!extract && (
+          {!extract && !quoting && (
             <p className="text-xs font-semibold text-muted-foreground">
               Retrieved passages · Check the original wording
             </p>
@@ -148,7 +179,13 @@ export default function Reply({
           onClick={retry}
         >
           <RotateCw />
-          {extract ? "Ask AI" : status ? "Retry" : "Regenerate"}
+          {status === "quoted"
+            ? "Retry AI answer"
+            : extract
+              ? "Ask AI"
+              : status
+                ? "Retry"
+                : "Regenerate"}
         </Button>
       )}
     </article>

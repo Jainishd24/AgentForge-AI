@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Conversation, Message, SourceFile } from "@/types/chat";
 import { FALLBACK, MAX_QUESTION, SAMPLE_NAME } from "@/lib/document/limits";
+import { selectQuotes } from "@/lib/document/quotes";
 import { retrieve } from "@/lib/document/retriever";
 import { ChatError, readAnswer } from "@/lib/stream";
 
@@ -44,8 +45,23 @@ export const useWorkspace = create<State>((set, get) => ({
         >;
         if (chats.some((c) => c.id === active)) {
           for (const chat of chats) {
-            for (const message of chat.messages) {
-              if (message.status === "writing") message.status = "stopped";
+            for (const [index, message] of chat.messages.entries()) {
+              const previous = chat.messages[index - 1];
+              if (message.status === "writing") {
+                message.status = message.quotes?.length ? "quoted" : "stopped";
+                if (message.status === "quoted") message.text = "";
+              }
+              // Restore earlier interrupted answers without re-sending user data.
+              if (
+                message.status === "extract" &&
+                message.note &&
+                message.sources?.length &&
+                previous?.role === "user"
+              ) {
+                message.quotes = selectQuotes(message.sources, previous.text);
+                message.status = "quoted";
+                delete message.note;
+              }
             }
           }
           set({ chats, active, ready: true });
@@ -175,6 +191,10 @@ export async function ask(
     role: "assistant",
     text: "",
     sources,
+    quotes:
+      sources?.length && !searchOnly
+        ? selectQuotes(sources, question)
+        : undefined,
     status: "writing",
   };
   const request = new AbortController();
@@ -192,7 +212,8 @@ export async function ask(
       ),
     }));
 
-  let received = "";
+  // Also bound browser waits when a connection stalls outside the API route.
+  const deadline = AbortSignal.timeout(sources ? 32_000 : 55_000);
   try {
     if (sources && !sources.length)
       return patch({ text: FALLBACK, status: "no-match" });
@@ -205,20 +226,22 @@ export async function ask(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: question, history, sources }),
-      signal: request.signal,
+      signal: AbortSignal.any([request.signal, deadline]),
     });
     await readAnswer(response, (text) => {
-      received = text;
       patch({ text });
     });
-    patch({ status: undefined });
+    patch({ status: undefined, quotes: undefined });
   } catch (error) {
-    if (request.signal.aborted) return patch({ status: "stopped" });
-    const note =
-      error instanceof ChatError
+    if (request.signal.aborted)
+      return patch({ status: "stopped", quotes: undefined });
+    if (answer.quotes?.length) return patch({ text: "", status: "quoted" });
+    const note = deadline.aborted
+      ? "The model took too long. Please retry."
+      : error instanceof ChatError
         ? error.message
         : "Connection lost. Please try again.";
-    patch({ status: sources && !received ? "extract" : "error", note });
+    patch({ status: "error", note });
   } finally {
     pending.delete(id);
   }

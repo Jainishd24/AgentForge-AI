@@ -22,7 +22,7 @@ Ask questions about a document and inspect the passages behind the answer. Agent
 | Streaming | The server translates provider events into newline-delimited JSON. A streaming UTF-8 decoder handles partial characters. Visitors can stop generation, retry, copy or open a source. |
 | Workspace | React, TypeScript, Tailwind CSS and shadcn/ui provide the responsive interface. Zustand isolates messages and source text by chat. The theme toggle uses next-themes. |
 
-With no attachment, the app supports general chat with recent message history. With an attachment, an unmatched question stops before model generation. If a provider fails before returning an answer, matching passages remain available and are labelled as original text.
+With no attachment, the app supports general chat with recent message history. With an attachment, an unmatched question stops before model generation. Document chat immediately shows a cited excerpt while the model starts. If generation stalls or fails, the workspace keeps a clearly labelled quote and lets you retry. Quotes are selected locally from retrieved passages and may only partially answer a question.
 
 ## Local development
 
@@ -42,7 +42,7 @@ Open [localhost:3000](http://localhost:3000). Upload and passage search work wit
 | `OPENROUTER_API_KEY` | A server-side key for the OpenRouter account |
 | `OPENROUTER_MODEL` | An available model identifier from the [OpenRouter model catalogue](https://openrouter.ai/models) |
 
-If the configured model is unavailable or its provider rejects the request before streaming begins, the app can retry once through OpenRouter with [the free model router](https://openrouter.ai/openrouter/free). OpenRouter selects a compatible free model, which can vary by request. The backup receives the same question, recent context and selected passages. It shares the original request deadline. Authentication, credits, permission and rate-limit failures do not trigger a retry. Set `OPENROUTER_DISABLE_FALLBACK=1` to use only the configured model. Free model availability and usage limits vary. Document search runs locally after extraction and remains available when generation fails.
+If the configured model is unavailable or its provider fails to deliver initial text, the app can retry once through OpenRouter with [the free model router](https://openrouter.ai/openrouter/free). OpenRouter selects a compatible free model, which can vary by request. The backup receives the same question, recent context and selected passages. It shares the original request deadline. Authentication, credits, permission and rate-limit failures do not trigger a retry. Set `OPENROUTER_DISABLE_FALLBACK=1` to use only the configured model. Free model availability and usage limits vary. Document search runs locally after extraction and remains available when generation fails.
 
 Keep these values out of source control. Never use a `NEXT_PUBLIC_` prefix for either variable.
 

@@ -24,20 +24,20 @@ test("sample search, citations, export, chat isolation and refresh", async ({
     .first()
     .click();
   await expect(page.getByText("What are you reading?")).toBeVisible();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "notes.md",
-      mimeType: "text/markdown",
-      buffer: Buffer.from("The airport is in Zurich."),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "notes.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("The airport is in Zurich."),
+  });
   await expect(page.getByText("notes.md", { exact: true })).toBeVisible();
   await page
     .getByLabel("Question", { exact: true })
     .fill("Where is the airport?");
   await page.getByLabel("Send question").click();
-  await expect(page.getByRole("blockquote")).toContainText("Zurich");
-  await expect(page.getByRole("status")).toContainText("not configured");
+  await expect(
+    page.locator("article p").filter({ hasText: "The airport is in Zurich." }),
+  ).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Quoted directly");
   await history
     .getByRole("button", { name: "Wind farm review", exact: true })
     .click();
@@ -51,7 +51,9 @@ test("sample search, citations, export, chat isolation and refresh", async ({
   await history.getByLabel("Delete Wind notes").click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(history.getByText("Wind notes")).toHaveCount(0);
-  await expect(page.getByRole("blockquote")).toContainText("Zurich");
+  await expect(
+    page.locator("article p").filter({ hasText: "The airport is in Zurich." }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -73,13 +75,11 @@ test("theme persists, mobile drawer and input fit small displays", async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     360,
   );
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "fake.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from("not a PDF"),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "fake.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("not a PDF"),
+  });
   await expect(
     page.getByRole("alert").filter({ hasText: "does not contain a PDF" }),
   ).toBeVisible();
@@ -165,4 +165,25 @@ test("an answer completes in the original chat while another chat is open", asyn
     .getByText("First thread", { exact: true })
     .click();
   await expect(page.getByText("First reply")).toBeVisible();
+});
+
+test("an interrupted AI response leaves a concise cited quote", async ({
+  page,
+}) => {
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({
+      contentType: "application/x-ndjson",
+      body: '{"token":"unfinished"}\n{"error":"The AI response was interrupted."}\n',
+    }),
+  );
+  await page.goto("/dashboard?sample=wind");
+  await page.getByRole("button", { name: SAMPLE_QUESTION }).click();
+  await expect(page.getByText("Retry AI answer")).toBeVisible();
+  await expect(page.locator("article p").first()).toHaveText(
+    "Energy output increased by 18% after the team adjusted the turbine blades. [1]",
+  );
+  await expect(page.getByText("unfinished")).toHaveCount(0);
+  await page.getByLabel("Show source 1").click();
+  await expect(page.locator("summary")).toContainText("Page 2");
+  await expect(page.getByRole("blockquote")).toBeVisible();
 });
