@@ -1,0 +1,225 @@
+import { create } from "zustand";
+import type { Conversation, Message, SourceFile } from "@/types/chat";
+import { FALLBACK, MAX_QUESTION, SAMPLE_NAME } from "@/lib/document/limits";
+import { retrieve } from "@/lib/document/retriever";
+import { ChatError, readAnswer } from "@/lib/stream";
+
+const KEY = "agentforge.workspace.v1";
+const empty = (id: string): Conversation => ({
+  id,
+  title: "New chat",
+  messages: [],
+});
+
+type State = {
+  chats: Conversation[];
+  active: string;
+  ready: boolean;
+  storageWarning: boolean;
+  restore: () => void;
+  open: (id: string) => void;
+  start: (file?: SourceFile) => void;
+  remove: (id: string) => void;
+  update: (id: string, change: (chat: Conversation) => Conversation) => void;
+};
+
+const pending = new Map<string, AbortController>();
+export function stop(id: string) {
+  pending.get(id)?.abort();
+}
+
+export const useWorkspace = create<State>((set, get) => ({
+  chats: [empty("first")],
+  active: "first",
+  ready: false,
+  storageWarning: false,
+  restore() {
+    if (get().ready) return;
+    try {
+      const raw = sessionStorage.getItem(KEY);
+      if (raw) {
+        const { chats, active } = JSON.parse(raw) as Pick<
+          State,
+          "chats" | "active"
+        >;
+        if (chats.some((c) => c.id === active)) {
+          for (const chat of chats) {
+            for (const message of chat.messages) {
+              if (message.status === "writing") message.status = "stopped";
+            }
+          }
+          set({ chats, active, ready: true });
+          return;
+        }
+      }
+      set({ ready: true });
+    } catch {
+      set({ ready: true, storageWarning: true });
+    }
+  },
+  open(id) {
+    if (get().chats.some((chat) => chat.id === id)) set({ active: id });
+  },
+  start(file) {
+    const { chats, active } = get();
+    const blank = chats.find(
+      (chat) =>
+        !chat.file && !chat.messages.length && chat.title === "New chat",
+    );
+    if (blank && !file) return set({ active: blank.id });
+    const id = crypto.randomUUID();
+    const next = empty(id);
+    if (file) {
+      next.file = file;
+      next.title = file.sample
+        ? "Wind farm review"
+        : file.name.replace(/\.[^.]+$/, "") || "Document";
+    }
+    set({
+      chats: [
+        next,
+        ...chats.filter((chat) => chat.id !== blank?.id || chat.id !== active),
+      ],
+      active: id,
+    });
+  },
+  remove(id) {
+    stop(id);
+    const chats = get().chats.filter((chat) => chat.id !== id);
+    if (!chats.length) chats.push(empty(crypto.randomUUID()));
+    set({ chats, active: get().active === id ? chats[0].id : get().active });
+  },
+  update(id, change) {
+    set({
+      chats: get().chats.map((chat) => (chat.id === id ? change(chat) : chat)),
+    });
+  },
+}));
+
+// Tab-scoped storage avoids leaving a persistent document library on a shared device.
+if (typeof window !== "undefined") {
+  useWorkspace.subscribe(({ chats, active, ready, storageWarning }, before) => {
+    if (
+      !ready ||
+      (before.ready && chats === before.chats && active === before.active)
+    )
+      return;
+    if (
+      chats.length === before.chats.length &&
+      active === before.active &&
+      chats.some(
+        (c, i) =>
+          c !== before.chats[i] &&
+          c.messages.length === before.chats[i]?.messages.length &&
+          c.messages.at(-1)?.status === "writing",
+      )
+    )
+      return;
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ chats, active }));
+      if (storageWarning) useWorkspace.setState({ storageWarning: false });
+    } catch {
+      try {
+        sessionStorage.removeItem(KEY);
+      } catch {
+        /* browser storage is disabled */
+      }
+      if (!storageWarning) useWorkspace.setState({ storageWarning: true });
+    }
+  });
+}
+
+export async function upload(file?: File) {
+  let input = file;
+  if (!input) {
+    const result = await fetch("/" + SAMPLE_NAME);
+    if (!result.ok)
+      throw new ChatError("Could not load the sample PDF. Try again.");
+    input = new File([await result.blob()], SAMPLE_NAME, {
+      type: "application/pdf",
+    });
+  }
+  const body = new FormData();
+  body.append("file", input);
+  const response = await fetch("/api/upload", { method: "POST", body });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.chunks?.length)
+    throw new ChatError(
+      data?.error || "Could not process this file. Please try again.",
+    );
+  useWorkspace.getState().start({ ...data, sample: !file });
+}
+
+export async function ask(
+  id: string,
+  value: string,
+  searchOnly = false,
+  retry = false,
+) {
+  const { chats, update } = useWorkspace.getState();
+  const chat = chats.find((c) => c.id === id);
+  const question = value.trim();
+  if (!chat || !question || question.length > MAX_QUESTION || pending.has(id))
+    return;
+  const earlier = retry ? chat.messages.slice(0, -2) : chat.messages;
+  const user: Message = {
+    id: crypto.randomUUID(),
+    role: "user",
+    text: question,
+  };
+  const sources = chat.file
+    ? retrieve(chat.file.chunks, question, earlier.at(-2)?.text)
+    : undefined;
+  const answer: Message = {
+    id: crypto.randomUUID(),
+    role: "assistant",
+    text: "",
+    sources,
+    status: "writing",
+  };
+  const request = new AbortController();
+  pending.set(id, request);
+  update(id, (current) => ({
+    ...current,
+    title: current.title === "New chat" ? question.slice(0, 54) : current.title,
+    messages: [...earlier, user, answer],
+  }));
+  const patch = (change: Partial<Message>) =>
+    update(id, (current) => ({
+      ...current,
+      messages: current.messages.map((m) =>
+        m.id === answer.id ? { ...m, ...change } : m,
+      ),
+    }));
+
+  let received = "";
+  try {
+    if (sources && !sources.length)
+      return patch({ text: FALLBACK, status: "no-match" });
+    if (sources && searchOnly) return patch({ status: "extract" });
+    const history = earlier
+      .filter((m) => !m.status && (!sources || m.role === "user"))
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.text.slice(0, MAX_QUESTION) }));
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: question, history, sources }),
+      signal: request.signal,
+    });
+    await readAnswer(response, (text) => {
+      received = text;
+      patch({ text });
+    });
+    patch({ status: undefined });
+  } catch (error) {
+    if (request.signal.aborted) return patch({ status: "stopped" });
+    const note =
+      error instanceof ChatError
+        ? error.message
+        : "Connection lost. Please try again.";
+    patch({ status: sources && !received ? "extract" : "error", note });
+  } finally {
+    pending.delete(id);
+  }
+}

@@ -1,0 +1,156 @@
+import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { Check, Copy, RotateCw, ChevronDown, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Mark } from "@/components/common/Brand";
+import { sourceLabel } from "@/lib/export";
+import type { Message, SourceFile } from "@/types/chat";
+
+export default function Reply({
+  message,
+  file,
+  retry,
+}: {
+  message: Message;
+  file?: SourceFile;
+  retry?: () => void;
+}) {
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const { status, text, sources = [], note } = message;
+  const extract = status === "extract";
+  const writing = status === "writing";
+  const content = sources.length
+    ? text.replace(/\[(\d+)\](?!\()/g, (_, num) =>
+        sources[Number(num) - 1]
+          ? "[" + num + "](#source-" + num + ")"
+          : "[unverified reference]",
+      )
+    : text;
+
+  async function copyReply() {
+    try {
+      await navigator.clipboard.writeText(
+        text || sources.map((s) => s.text).join("\n\n"),
+      );
+      setCopy("copied");
+    } catch {
+      setCopy("failed");
+    }
+    setTimeout(() => setCopy("idle"), 2000);
+  }
+
+  return (
+    <article className="text-[15px] leading-7">
+      <div className="mb-2 flex items-center gap-2 text-sm font-bold">
+        {extract ? <Search size={18} /> : <Mark size={25} />}
+        {extract ? "Matching passages" : "AgentForge AI"}
+        {!writing && (text || extract) && (
+          <Button
+            className="ml-auto"
+            variant="ghost"
+            size="sm"
+            aria-label="Copy reply"
+            onClick={copyReply}
+          >
+            {copy === "copied" ? <Check /> : <Copy />}
+            {copy === "copied"
+              ? "Copied"
+              : copy === "failed"
+                ? "Copy failed"
+                : "Copy"}
+          </Button>
+        )}
+      </div>
+      {note && (
+        <p
+          className="my-2 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950"
+          role="status"
+        >
+          {note} {extract ? "Showing original text instead." : ""}
+        </p>
+      )}
+      {writing && !text && (
+        <p className="animate-pulse text-muted-foreground" role="status">
+          Waiting for the model…
+        </p>
+      )}
+      <div className="answer wrap-anywhere">
+        <Markdown
+          skipHtml
+          remarkPlugins={[remarkGfm]}
+          disallowedElements={["img", "input"]}
+          components={{
+            a: ({ href, children }) => {
+              const index = Number(href?.match(/^#source-(\d+)$/)?.[1]);
+              if (!index || !sources[index - 1]) return <span>{children}</span>;
+              return (
+                <button
+                  className="rounded bg-accent px-1.5 text-xs font-bold text-primary"
+                  onClick={() => {
+                    const item = document.getElementById(
+                      message.id + "-" + index,
+                    ) as HTMLDetailsElement;
+                    item.open = true;
+                    item.querySelector("summary")?.focus();
+                    item.scrollIntoView({ block: "nearest" });
+                  }}
+                  aria-label={"Show source " + index}
+                >
+                  [{index}]
+                </button>
+              );
+            },
+          }}
+        >
+          {content}
+        </Markdown>
+      </div>
+      {status === "stopped" && (
+        <p className="text-sm text-muted-foreground">Generation stopped.</p>
+      )}
+      {sources.length > 0 && file && !writing && (
+        <div className="mt-3 space-y-2">
+          {!extract && (
+            <p className="text-xs font-semibold text-muted-foreground">
+              Retrieved passages · Check the original wording
+            </p>
+          )}
+          {sources.map((source, i) => (
+            <details
+              key={i}
+              id={message.id + "-" + (i + 1)}
+              open={extract && i === 0}
+              className="group rounded-xl border bg-card"
+            >
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-primary">
+                <span className="rounded-md bg-accent px-2 py-1 text-xs">
+                  {i + 1}
+                </span>
+                {sourceLabel(file.name, source, i)}
+                <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
+                  {file.name}
+                </span>
+                <ChevronDown size={16} className="group-open:rotate-180" />
+              </summary>
+              <blockquote className="border-t px-4 py-3 text-sm leading-6 whitespace-pre-wrap wrap-anywhere">
+                {source.text}
+              </blockquote>
+            </details>
+          ))}
+        </div>
+      )}
+      {retry && !writing && status !== "no-match" && (
+        <Button
+          className="mt-2 text-muted-foreground"
+          variant="ghost"
+          size="sm"
+          onClick={retry}
+        >
+          <RotateCw />
+          {extract ? "Ask AI" : status ? "Retry" : "Regenerate"}
+        </Button>
+      )}
+    </article>
+  );
+}

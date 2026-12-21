@@ -1,60 +1,103 @@
 import PDFParser from "pdf2json";
+import { MAX_PAGES, MAX_CHARS } from "./limits";
 
-type PdfParserError = {
-  parserError?: Error;
-};
+export class DocumentError extends Error {}
 
-type PdfRun = {
-  T: string;
-};
-
-type PdfText = {
-  R: PdfRun[];
-};
-
-type PdfPage = {
-  Texts: PdfText[];
-};
-
-type PdfData = {
-  Pages: PdfPage[];
-};
-
-export async function extractPdfText(buffer: Buffer): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const pdfParser = new PDFParser();
-
-    pdfParser.on("pdfParser_dataError", (err: unknown) => {
-      const error = err as PdfParserError;
-      reject(error.parserError ?? err);
-    });
-
-    pdfParser.on("pdfParser_dataReady", (pdfData: unknown) => {
-      try {
-        const data = pdfData as PdfData;
-
-        let text = "";
-
-        for (const page of data.Pages) {
-          for (const txt of page.Texts) {
-            for (const run of txt.R) {
+function decode(run: string) {
   try {
-    text += decodeURIComponent(run.T) + " ";
+    return decodeURIComponent(run);
   } catch {
-    text += run.T + " ";
+    return run;
   }
 }
-          }
 
-          text += "\n\n";
+function readPDF(buffer: Buffer) {
+  if (!buffer.subarray(0, 1024).includes("%PDF-")) {
+    throw new DocumentError(
+      "This file does not contain a PDF. Try exporting it again.",
+    );
+  }
+  return new Promise<string[]>((resolve, reject) => {
+    const parser = new PDFParser();
+    const timeout = setTimeout(() => {
+      reject(
+        new DocumentError(
+          "This PDF took too long to read. Try a smaller file.",
+        ),
+      );
+      parser.destroy();
+    }, 18_000);
+
+    parser.on("pdfParser_dataError", () => {
+      clearTimeout(timeout);
+      reject(
+        new DocumentError(
+          "Could not read this PDF. Check for damage or password protection.",
+        ),
+      );
+    });
+    parser.on("pdfParser_dataReady", ({ Pages }) => {
+      clearTimeout(timeout);
+      try {
+        if (Pages.length > MAX_PAGES) {
+          throw new DocumentError("Choose a PDF with 250 pages or fewer.");
         }
-
-        resolve(text.trim());
-      } catch (err) {
-        reject(err);
+        // Keep the original positions, including pages with no selectable text.
+        resolve(
+          Pages.map((page) =>
+            page.Texts.map((item) =>
+              item.R.map((run) => decode(run.T)).join(""),
+            ).join(" "),
+          ),
+        );
+      } catch (error) {
+        reject(error);
       }
     });
-
-    pdfParser.parseBuffer(buffer);
+    try {
+      parser.parseBuffer(buffer, 0);
+    } catch (error) {
+      clearTimeout(timeout);
+      reject(error);
+    }
   });
+}
+
+export async function extractPages(file: File) {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const isPdf = /\.pdf$/i.test(file.name);
+  let raw: string[];
+  if (isPdf) {
+    raw = await readPDF(bytes);
+  } else {
+    if (bytes.includes(0) || bytes.includes("%PDF-")) {
+      throw new DocumentError(
+        "Choose plain UTF-8 text or a PDF with a .pdf extension.",
+      );
+    }
+    try {
+      raw = [new TextDecoder("utf-8", { fatal: true }).decode(bytes)];
+    } catch {
+      throw new DocumentError("Save your text as UTF-8 and try again.");
+    }
+  }
+
+  const pages = raw.map((page) =>
+    page
+      .replace(/[ \t]+/g, " ")
+      .replace(/\r\n?/g, "\n")
+      .trim(),
+  );
+  const size = pages.reduce((n, page) => n + page.length, 0);
+  if (!size)
+    throw new DocumentError(
+      isPdf
+        ? "No selectable text found. Run OCR on scanned pages and upload the searchable PDF."
+        : "The file has no readable text.",
+    );
+  if (size > MAX_CHARS)
+    throw new DocumentError(
+      "Choose a shorter document with at most 300,000 characters.",
+    );
+  return pages;
 }

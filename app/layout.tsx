@@ -1,57 +1,28 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/newsreader";
+import "@fontsource-variable/newsreader/wght-italic.css";
 import "./globals.css";
-
 import { ThemeProvider } from "@/providers/ThemeProvider";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: {
-    default: "AgentForge AI",
+    default: "AgentForge AI · Chat with your documents",
     template: "%s | AgentForge AI",
   },
   description:
-    "Multi-Agent AI Workspace powered by OpenAI, LangGraph, and Next.js.",
-  keywords: [
-    "AI",
-    "LLM",
-    "LangGraph",
-    "OpenAI",
-    "Next.js",
-    "RAG",
-    "Research",
-    "AgentForge",
-  ],
-  authors: [
-    {
-      name: "Jainish Devpura",
-    },
-  ],
+    "Ask questions about a PDF, follow page references and export a conversation with its sources. Built with Next.js, LangChain and OpenRouter.",
+  authors: [{ name: "Jainish Devpura" }],
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body
-  className={`${geistSans.variable} ${geistMono.variable} antialiased`}
->
-  <ThemeProvider>
-    {children}
-  </ThemeProvider>
-</body>
+      <body className="antialiased">
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

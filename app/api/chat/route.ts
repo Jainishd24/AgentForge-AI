@@ -1,86 +1,94 @@
-import { NextRequest } from "next/server";
-import { openrouter } from "@/lib/ai/openrouter";
-import { retrieveRelevantContext } from "@/lib/document/retriever";
+import { boundedBody, guard, privateHeaders, problem } from "@/lib/api";
+import {
+  recordFailure,
+  chatSchema,
+  requestCompletion,
+} from "@/lib/ai/openrouter";
 
-export async function POST(req: NextRequest) {
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+export async function POST(request: Request) {
+  const rejected = guard(request, 24, 96_000);
+  if (rejected) return rejected;
+  if (!request.headers.get("content-type")?.includes("application/json")) {
+    return problem("Expected JSON.", 415);
+  }
+  const body = await boundedBody(request, 96_000);
+  if (!body.ok) return body;
+  const parsed = chatSchema.safeParse(await body.json().catch(() => null));
+  if (!parsed.success)
+    return problem("Check the question length and attached sources.", 400);
+
+  const abort = new AbortController();
+  const signal = AbortSignal.any([
+    abort.signal,
+    request.signal,
+    AbortSignal.timeout(50_000),
+  ]);
   try {
-    const { message, document } = await req.json();
-
-   let prompt = message;
-
-if (document?.uploaded && document.chunks?.length) {
-  const context = retrieveRelevantContext(
-    document.chunks,
-    message
-  );
-  console.log(context.length);
-console.log("========== CONTEXT START ==========");
-console.log(context);
-console.log("========== CONTEXT END ==========");
-
-  prompt = `
-You are AgentForge AI.
-
-Answer the user's question ONLY using the retrieved context below.
-
-If the answer cannot be found in the context,
-reply:
-
-"I couldn't find that information in the uploaded document."
-
-------------- CONTEXT -------------
-
-${context}
-
-------------- QUESTION -------------
-
-${message}
-`;
-}
-
-    const stream = await openrouter.chat.completions.create({
-      model: process.env.OPENROUTER_MODEL!,
-      stream: true,
-      messages: [
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-    });
+    const upstream = await requestCompletion(parsed.data, signal);
+    if (!upstream) {
+      console.warn("agentforge.chat", { category: "missing_configuration" });
+      return problem(
+        "AI is not configured. You can still search a document.",
+        503,
+      );
+    }
 
     const encoder = new TextEncoder();
-
-    const readableStream = new ReadableStream({
+    const stream = new ReadableStream({
       async start(controller) {
+        const send = (value: object) =>
+          controller.enqueue(encoder.encode(JSON.stringify(value) + "\n"));
+        let received = false;
         try {
-          for await (const chunk of stream) {
-            const content = chunk.choices?.[0]?.delta?.content;
-
-            if (content) {
-              controller.enqueue(encoder.encode(content));
+          for await (const chunk of upstream) {
+            if (
+              "error" in chunk ||
+              String(chunk.choices[0]?.finish_reason) === "error"
+            )
+              throw new Error();
+            const token = chunk.choices[0]?.delta?.content;
+            if (token) {
+              received = true;
+              send({ token });
+            }
+            if (chunk.choices[0]?.finish_reason === "length") {
+              send({
+                error:
+                  "The response reached its length limit. Ask a narrower question.",
+              });
+              return;
             }
           }
-
-          controller.close();
-        } catch (err) {
-          controller.error(err);
+          if (signal.aborted || !received) throw new Error();
+          send({ done: true });
+        } catch (error) {
+          if (!signal.aborted) recordFailure(error);
+          if (!abort.signal.aborted)
+            send({ error: "The AI response was interrupted. Try again." });
+        } finally {
+          if (!abort.signal.aborted) controller.close();
         }
       },
+      cancel() {
+        abort.abort();
+      },
     });
-
-    return new Response(readableStream, {
+    return new Response(stream, {
       headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
+        ...privateHeaders,
+        "Content-Type": "application/x-ndjson; charset=utf-8",
       },
     });
   } catch (error) {
-    console.error(error);
-
-    return new Response("Failed to generate response", {
-      status: 500,
-    });
+    const limited = recordFailure(error) === 429;
+    return problem(
+      limited
+        ? "The AI provider is busy. Try again in a minute."
+        : "Could not reach the AI model. Please try again.",
+      limited ? 429 : 502,
+    );
   }
 }
