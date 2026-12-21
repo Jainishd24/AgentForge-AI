@@ -307,3 +307,26 @@ test("cancelling the original request prevents a backup attempt", async (t) => {
   assert.equal((await POST(req)).ok, false);
   assert.equal(fake.mock.calls.length, 1);
 });
+
+test("empty model stream switches once before any answer appears", async (t) => {
+  useTestModel(t);
+  t.mock.method(console, "info", () => {});
+  let calls = 0;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        (++calls === 1
+          ? 'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'
+          : 'data: {"choices":[{"delta":{"content":"50 GWh"}}]}\n\n') +
+          "data: [DONE]\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  );
+  assert.equal(
+    await readAnswer(await POST(request(question)), () => {}),
+    "50 GWh",
+  );
+  assert.equal(calls, 2);
+});

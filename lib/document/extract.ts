@@ -45,9 +45,20 @@ function readPDF(buffer: Buffer) {
         // Keep the original positions, including pages with no selectable text.
         resolve(
           Pages.map((page) =>
-            page.Texts.map((item) =>
-              item.R.map((run) => decode(run.T)).join(""),
-            ).join(" "),
+            page.Texts.map((item, index, lines) => {
+              // Preserve paragraph gaps and changes of type size. Join ordinary
+              // wrapped lines so a sentence remains searchable across a line break.
+              const before = lines[index - 1];
+              const newBlock =
+                before &&
+                (Math.abs(item.y - before.y) > 2.5 ||
+                  (item.y !== before.y &&
+                    item.R[0]?.TS?.[1] !== before.R[0]?.TS?.[1]));
+              return (
+                (newBlock ? "\n" : " ") +
+                item.R.map((run) => decode(run.T)).join("")
+              );
+            }).join(""),
           ),
         );
       } catch (error) {
@@ -85,6 +96,7 @@ export async function extractPages(file: File) {
   const pages = raw.map((page) =>
     page
       .replace(/[ \t]+/g, " ")
+      .replace(/ *\n */g, "\n")
       .replace(/\r\n?/g, "\n")
       .trim(),
   );
