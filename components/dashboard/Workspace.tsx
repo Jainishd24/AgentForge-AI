@@ -387,8 +387,8 @@ export default function Workspace() {
               </Button>
               <p className="mx-auto mt-3 max-w-[410px] text-xs leading-5 text-muted-foreground">
                 Files go to the server for text extraction. AI questions and
-                selected passages go to OpenRouter, which may use a backup
-                model. Avoid sensitive files.
+                selected passages go to OpenRouter, which may select a free
+                backup model. Avoid sensitive files.
               </p>
             </div>
           </ConversationView>

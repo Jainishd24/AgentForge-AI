@@ -77,7 +77,7 @@ export function buildMessages({
   ];
 }
 
-const FREE_BACKUP_MODEL = "google/gemma-4-31b-it:free";
+const FREE_BACKUP_MODEL = "openrouter/free";
 
 // Only retry a model or provider rejection before any stream is returned.
 // Never replay a refused, rate-limited or interrupted stream.
