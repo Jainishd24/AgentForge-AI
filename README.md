@@ -20,18 +20,7 @@ Start a second chat, then switch back to the first. Each chat keeps its own docu
 
 ## How a question becomes an answer
 
-```mermaid
-flowchart TD
-    A[PDF, Markdown or TXT] --> B[Server extracts text and splits pages]
-    B --> C[Browser keeps passages in the active chat]
-    C --> D{What did the reader ask for?}
-    D -->|Full document table| E[Build an overview locally]
-    D -->|Search or question| F[Rank passages with BM25]
-    F -->|Search| G[Show matching passages]
-    F -->|Ask AI with matches| H[Send up to five passages to the chat API]
-    H --> I[OpenRouter streams an answer]
-    I --> J[Open citations in the original text]
-```
+![Uploaded documents become page-aware passages for local overviews, BM25 search, and cited AI answers.](docs/document-flow.svg)
 
 ### Retrieval and citations
 
