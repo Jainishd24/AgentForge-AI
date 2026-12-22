@@ -97,27 +97,55 @@ function canUseBackup(error: unknown) {
   return [404, 502, 503].includes(error.status ?? 0);
 }
 
-export async function requestCompletion(
-  input: ChatInput,
-  signal: AbortSignal,
-  agent?: { system: string; data: unknown },
-) {
+function provider() {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
   if (!apiKey || !model) return null;
+  return {
+    model,
+    client: new OpenAI({
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey,
+      maxRetries: 0,
+      timeout: 40000,
+    }),
+  };
+}
 
-  const client = new OpenAI({
-    baseURL: "https://openrouter.ai/api/v1",
-    apiKey,
-    maxRetries: 0,
-    timeout: 40_000,
-  });
-  const messages: OpenAI.ChatCompletionMessageParam[] = agent
-    ? [
-        { role: "system", content: agent.system },
-        { role: "user", content: JSON.stringify(agent.data) },
-      ]
-    : buildMessages(input);
+// Each agent hands a complete artifact to the next role. Only stage updates
+// go to the browser while review is pending.
+export async function requestAgent(
+  system: string,
+  data: unknown,
+  signal: AbortSignal,
+) {
+  const config = provider();
+  if (!config) return null;
+  if (
+    process.env.OPENROUTER_DISABLE_FALLBACK === "1" &&
+    config.model !== FREE_BACKUP_MODEL
+  )
+    return null;
+  const result = await config.client.chat.completions.create(
+    {
+      model: FREE_BACKUP_MODEL,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: JSON.stringify(data) },
+      ],
+      stream: false,
+      max_tokens: 2200,
+    },
+    { signal },
+  );
+  return result.choices?.[0] ?? null;
+}
+
+export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
+  const config = provider();
+  if (!config) return null;
+  const { client, model } = config;
+  const messages = buildMessages(input);
   const complete = async (id: string) => {
     const attempt = new AbortController();
     const canRetry =
@@ -168,14 +196,6 @@ export async function requestCompletion(
       clearTimeout(timer);
     }
   };
-  if (agent) {
-    if (
-      process.env.OPENROUTER_DISABLE_FALLBACK === "1" &&
-      model !== FREE_BACKUP_MODEL
-    )
-      throw new Error("Free routing disabled");
-    return complete(FREE_BACKUP_MODEL);
-  }
   try {
     return await complete(model);
   } catch (error) {

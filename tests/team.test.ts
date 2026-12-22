@@ -11,7 +11,7 @@ const input = {
   ],
 };
 const plan = '{"task":"fact","sources":[2]}';
-async function simulate(t: TestContext, answers: string[]) {
+async function simulate(t: TestContext, answers: string[], truncate = false) {
   const calls: string[] = [];
   for (const key of [
     "OPENROUTER_API_KEY",
@@ -33,15 +33,15 @@ async function simulate(t: TestContext, answers: string[]) {
       const req = JSON.parse(String(opts.body));
       assert.equal(req.model, "openrouter/free");
       calls.push(req.messages[1].content);
-      const chunk = {
+      assert.equal(req.stream, false);
+      return Response.json({
         choices: [
-          { delta: { content: answers.shift() }, finish_reason: "stop" },
+          {
+            message: { role: "assistant", content: answers.shift() },
+            finish_reason: truncate && calls.length === 2 ? "length" : "stop",
+          },
         ],
-      };
-      return new Response(
-        "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n",
-        { headers: { "content-type": "text/event-stream" } },
-      );
+      });
     },
   );
   const result = await POST(
@@ -96,4 +96,11 @@ test("a mixed verdict fails closed", async (t) => {
   ]);
   await assert.rejects(r.reply, /incomplete/);
   assert.deepEqual(r.shown, []);
+});
+
+test("a truncated writer response is withheld even with a valid citation", async (t) => {
+  const r = await simulate(t, [plan, "80 seats [2]"], true);
+  await assert.rejects(r.reply, /incomplete/);
+  assert.deepEqual(r.shown, []);
+  assert.equal(r.calls.length, 2);
 });
