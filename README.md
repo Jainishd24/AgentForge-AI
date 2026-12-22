@@ -18,6 +18,20 @@ Open the [three-page wind farm report](https://multi-agent-ai-rust.vercel.app/da
 
 Start a second chat, then switch back to the first. Each chat keeps its own document and messages. **Export** saves the conversation and its sources as a text file.
 
+## Multi-agent document chat
+
+Open the [sample report](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind), select **Agents** beside **Ask AI**, and ask **How much did energy output increase?** The [server orchestrator](lib/ai/team.ts) runs three specialized model calls in sequence.
+
+| Agent | Input and decision |
+| --- | --- |
+| Research planner | Classifies the question and selects passage IDs from up to five BM25 matches. |
+| Writer | Receives the task and selected evidence, then drafts an answer using the original passage IDs. |
+| Reviewer | Checks the draft against the question and evidence, including figures and units. Only a passing draft with valid citation IDs is released. |
+
+The browser shows progress and a local quote while the team works. If review fails, the quote remains available. A review can miss errors, so open the cited source to confirm important details. General chat, local search and full-document tables bypass the team.
+
+**Agents** uses up to three requests through `openrouter/free` under a shared 50-second deadline. The same underlying model may serve multiple roles. Each call shares the relevant question and evidence with the selected provider. Free quota and availability vary. Disabling fallback also disables team routing unless the configured model is already `openrouter/free`. **Ask AI** remains the default for faster streaming.
+
 ## How a question becomes an answer
 
 ![Uploaded documents become page-aware passages for local overviews, BM25 search, and cited AI answers.](docs/document-flow.svg)

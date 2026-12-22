@@ -22,6 +22,8 @@ export type Message = {
     | "quoted"
     | "no-match"
     | "overview";
+  team?: boolean;
+  stage?: string;
   note?: string;
 };
 

@@ -187,3 +187,25 @@ test("an interrupted AI response leaves a concise cited quote", async ({
   await expect(page.locator("summary")).toContainText("Page 2");
   await expect(page.getByRole("blockquote")).toBeVisible();
 });
+
+test("Agents mode shows a reviewed answer and keeps source links on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.route("**/api/chat", async (route) => {
+    expect(route.request().postDataJSON().team).toBe(true);
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: '{"stage":"Reviewer"}\n{"token":"18% [1]"}\n{"done":true}\n',
+    });
+  });
+  await page.goto("/dashboard?sample=wind");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("button", { name: SAMPLE_QUESTION }).click();
+  await expect(page.getByText(/Draft reviewed/)).toBeVisible();
+  await page.getByLabel("Show source 1").click();
+  await expect(page.locator("summary")).toContainText("Page 2");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    360,
+  );
+});
