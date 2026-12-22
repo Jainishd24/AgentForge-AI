@@ -345,7 +345,7 @@ export default function ConversationView({ chat, browse, children }: Props) {
         </form>
         <p className="mx-auto mt-2 text-center text-xs text-muted-foreground">
           {file && team
-            ? "Three free AI calls select sources, draft and review. This can take longer."
+            ? "Up to three free AI calls. Supported calculations and tables run locally."
             : file && search
               ? "Search runs in this tab without an AI request."
               : "AI can make mistakes. Check the sources before relying on an answer."}

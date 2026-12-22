@@ -14,13 +14,15 @@ export function transcript(chat: Conversation) {
       "## " +
         (message.role === "user"
           ? "You"
-          : message.status === "overview"
-            ? "Document overview"
-            : message.status === "quoted"
-              ? "From your document"
-              : message.status === "extract"
-                ? "Matching passages"
-                : "AgentForge AI"),
+          : message.status === "calculated"
+            ? "Calculated from your document"
+            : message.status === "overview"
+              ? "Document overview"
+              : message.status === "quoted"
+                ? "From your document"
+                : message.status === "extract"
+                  ? "Matching passages"
+                  : "AgentForge AI"),
       "",
     );
     if (message.status === "quoted")

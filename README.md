@@ -18,6 +18,10 @@ Open the [three-page wind farm report](https://multi-agent-ai-rust.vercel.app/da
 
 Start a second chat, then switch back to the first. Each chat keeps its own document and messages. **Export** saves the conversation and its sources as a text file.
 
+## Document calculations
+
+For a question about a change, Ask AI and Agents first check for a single matching pair of adjacent **Before** and **After** lines with compatible units. For example, a reduction from 1,250 litres to 875 litres gives **375 litres (30%)**. The browser computes the difference and percentage from the starting value and links to the passage. This path consumes no model requests. A zero baseline has no defined percentage change. Unrecognised formats and ambiguous requests use ordinary retrieval and generation.
+
 ## Multi-agent document chat
 
 Open the [sample report](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind), select **Agents** beside **Ask AI**, and ask **How much did energy output increase?** The [server orchestrator](lib/ai/team.ts) runs three specialized model calls in sequence.

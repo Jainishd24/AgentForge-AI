@@ -3,6 +3,7 @@ import type { Conversation, Message, SourceFile } from "@/types/chat";
 import { FALLBACK, MAX_QUESTION, SAMPLE_NAME } from "@/lib/document/limits";
 import { selectQuotes } from "@/lib/document/quotes";
 import { overview, wantsOverview } from "@/lib/document/overview";
+import { measurementChange } from "@/lib/document/change";
 import { retrieve } from "@/lib/document/retriever";
 import { ChatError, readAnswer } from "@/lib/stream";
 
@@ -51,6 +52,24 @@ export const useWorkspace = create<State>((set, get) => ({
               if (message.status === "writing") {
                 message.status = message.quotes?.length ? "quoted" : "stopped";
                 if (message.status === "quoted") message.text = "";
+              }
+              if (
+                message.status === "quoted" &&
+                message.sources &&
+                previous?.role === "user"
+              ) {
+                const result = measurementChange(
+                  previous.text,
+                  message.sources,
+                );
+                if (result)
+                  Object.assign(message, {
+                    status: "calculated",
+                    team: false,
+                    quotes: undefined,
+                    text: result,
+                    note: undefined,
+                  });
               }
               // Restore earlier interrupted answers without re-sending user data.
               if (
@@ -227,6 +246,14 @@ export async function ask(
     if (sources && !sources.length)
       return patch({ text: FALLBACK, status: "no-match" });
     if (sources && searchOnly) return patch({ status: "extract" });
+    const calculation = sources && measurementChange(question, sources);
+    if (calculation)
+      return patch({
+        text: calculation,
+        status: "calculated",
+        team: false,
+        quotes: undefined,
+      });
     const history = earlier
       .filter((m) => !m.status && (!sources || m.role === "user"))
       .slice(-6)
