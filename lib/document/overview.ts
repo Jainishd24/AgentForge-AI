@@ -24,7 +24,7 @@ export function wantsOverview(question: string) {
 }
 
 // Escape untrusted text before placing it in Markdown table cells.
-function cell(value: string) {
+export function cell(value: string) {
   return value
     .replace(/\s+/g, " ")
     .trim()

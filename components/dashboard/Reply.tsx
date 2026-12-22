@@ -56,7 +56,7 @@ export default function Reply({
     <article className="text-[15px] leading-7">
       <div className="mb-2 flex items-center gap-2 text-sm font-bold">
         {extract || quoting ? <Search size={18} /> : <Mark size={25} />}
-        {status === "calculated"
+        {status === "calculated" || message.audit
           ? "Calculated from your document"
           : status === "overview"
             ? "Document overview"
@@ -82,6 +82,15 @@ export default function Reply({
           </Button>
         )}
       </div>
+      {message.audit && (
+        <p role="status" className="mb-2 text-xs text-muted-foreground">
+          {message.audit === "checking"
+            ? "Reviewer is checking the selected figures…"
+            : message.audit === "confirmed"
+              ? "Reviewer confirmed the selected percentages and average."
+              : "Local calculation only. The reviewer did not confirm these figures."}
+        </p>
+      )}
       {message.team && (
         <p className="mb-2 text-xs font-medium text-primary" aria-live="polite">
           {writing
@@ -128,7 +137,10 @@ export default function Reply({
           Waiting for the model…
         </p>
       )}
-      <div className="answer wrap-anywhere">
+      <div
+        className="answer wrap-anywhere"
+        data-ranking={status === "calculated" || !!message.audit}
+      >
         <Markdown
           skipHtml
           remarkPlugins={[remarkGfm]}
@@ -155,7 +167,7 @@ export default function Reply({
       {status === "stopped" && (
         <p className="text-sm text-muted-foreground">Generation stopped.</p>
       )}
-      {sources.length > 0 && file && (!writing || quoting) && (
+      {sources.length > 0 && file && (!writing || quoting || message.audit) && (
         <div className="mt-3 space-y-2">
           {!extract && !quoting && (
             <p className="text-xs font-semibold text-muted-foreground">

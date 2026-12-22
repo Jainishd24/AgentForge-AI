@@ -30,23 +30,8 @@ export function measurementChange(question: string, sources: Passage[]) {
   const matches = sources.flatMap(({ text }, index) => {
     const words = new Set(terms(text));
     if (!keys.every((k) => words.has(k))) return [];
-    const lines = text.split(/\n+/).map((l) => l.trim());
-    const labels = lines.filter((l) => /^(before|after)\b/i.test(l));
-    if (labels.length !== 2) return [];
-    const first = lines.indexOf(labels[0]);
-    const a = row.exec(lines[first]),
-      b = row.exec(lines[first + 1] ?? "");
-    if (
-      !a ||
-      !b ||
-      a[1].toLowerCase() !== "before" ||
-      b[1].toLowerCase() !== "after" ||
-      unit(a[3]) !== unit(b[3])
-    )
-      return [];
-    return [
-      { from: value(a[2]), to: value(b[2]), units: a[3], source: index + 1 },
-    ];
+    const pair = measurementPair(text);
+    return pair ? [{ ...pair, source: index + 1 }] : [];
   });
   if (matches.length !== 1) return;
   const { from, to, units, source } = matches[0];
@@ -79,4 +64,25 @@ export function measurementChange(question: string, sources: Passage[]) {
     units +
     (from === 0 ? "\n\nA percentage change is undefined from zero." : "")
   );
+}
+
+export function measurementPair(text: string) {
+  const lines = text.split(/\n+/).map((l) => l.trim());
+  const labels = lines.filter((l) => /^(before|after)\b/i.test(l));
+  if (labels.length !== 2) return;
+  const first = lines.indexOf(labels[0]);
+  const a = row.exec(lines[first]),
+    b = row.exec(lines[first + 1] ?? "");
+  if (
+    !a ||
+    !b ||
+    a[1].toLowerCase() !== "before" ||
+    b[1].toLowerCase() !== "after" ||
+    unit(a[3]) !== unit(b[3])
+  )
+    return;
+  const from = value(a[2]),
+    to = value(b[2]);
+  if (Math.max(from, to) > 1e10) return;
+  return { from, to, units: a[3], before: labels[0], after: labels[1] };
 }

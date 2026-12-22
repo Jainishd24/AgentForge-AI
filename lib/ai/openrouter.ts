@@ -10,6 +10,25 @@ import {
 export const chatSchema = z
   .object({
     team: z.boolean().optional(),
+    audit: z
+      .object({
+        metric: z.enum(["increase", "reduction"]),
+        rates: z
+          .array(
+            z
+              .string()
+              .max(32)
+              .regex(/^-?\d+\.\d{2}%$/),
+          )
+          .min(1)
+          .max(MAX_SOURCES),
+        average: z
+          .string()
+          .max(32)
+          .regex(/^-?\d+\.\d{2}%$/),
+      })
+      .strict()
+      .optional(),
     message: z.string().trim().min(1).max(MAX_QUESTION),
     history: z
       .array(
