@@ -56,13 +56,15 @@ export default function Reply({
     <article className="text-[15px] leading-7">
       <div className="mb-2 flex items-center gap-2 text-sm font-bold">
         {extract || quoting ? <Search size={18} /> : <Mark size={25} />}
-        {status === "overview"
-          ? "Document overview"
-          : quoting
-            ? "From your document"
-            : extract
-              ? "Matching passages"
-              : "AgentForge AI"}
+        {status === "calculated"
+          ? "Calculated from your document"
+          : status === "overview"
+            ? "Document overview"
+            : quoting
+              ? "From your document"
+              : extract
+                ? "Matching passages"
+                : "AgentForge AI"}
         {!writing && (text || extract || quoting) && (
           <Button
             className="ml-auto"
@@ -85,7 +87,7 @@ export default function Reply({
           {writing
             ? message.stage || "Starting agents…"
             : quoting
-              ? "Agent review incomplete · Original evidence"
+              ? "Showing source evidence · No reviewed answer available"
               : !status
                 ? "Agents · Draft reviewed against sources"
                 : null}
@@ -184,23 +186,27 @@ export default function Reply({
           ))}
         </div>
       )}
-      {retry && status !== "overview" && !writing && status !== "no-match" && (
-        <Button
-          className="mt-2 text-muted-foreground"
-          variant="ghost"
-          size="sm"
-          onClick={retry}
-        >
-          <RotateCw />
-          {status === "quoted"
-            ? "Retry AI answer"
-            : extract
-              ? "Ask AI"
-              : status
-                ? "Retry"
-                : "Regenerate"}
-        </Button>
-      )}
+      {retry &&
+        status !== "calculated" &&
+        status !== "overview" &&
+        !writing &&
+        status !== "no-match" && (
+          <Button
+            className="mt-2 text-muted-foreground"
+            variant="ghost"
+            size="sm"
+            onClick={retry}
+          >
+            <RotateCw />
+            {status === "quoted"
+              ? "Retry AI answer"
+              : extract
+                ? "Ask AI"
+                : status
+                  ? "Retry"
+                  : "Regenerate"}
+          </Button>
+        )}
     </article>
   );
 }

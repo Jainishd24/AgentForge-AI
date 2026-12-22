@@ -80,3 +80,20 @@ for (const [name, answers] of Object.entries({
     assert.equal(r.calls.length, answers.length);
   });
 }
+test("accept a structured verdict and normalise source labels", async (t) => {
+  const r = await simulate(t, [
+    plan,
+    "80 seats [Source 2]",
+    '{"verdict":"PASS"}',
+  ]);
+  assert.equal(await r.reply, "80 seats [2]");
+});
+test("a mixed verdict fails closed", async (t) => {
+  const r = await simulate(t, [
+    plan,
+    "80 seats [2]",
+    '{"verdict":"PASS","warning":"unsupported"}',
+  ]);
+  await assert.rejects(r.reply, /incomplete/);
+  assert.deepEqual(r.shown, []);
+});

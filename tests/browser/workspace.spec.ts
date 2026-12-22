@@ -209,3 +209,40 @@ test("Agents mode shows a reviewed answer and keeps source links on mobile", asy
     360,
   );
 });
+test("a measured change is cited and exported without contacting a provider", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route("**/api/chat", async (route) => {
+    calls++;
+    await route.abort();
+  });
+  await page.goto("/dashboard");
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "Garden.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(
+        "Rooftop greenhouse weekly freshwater use\nBefore 1,250 litres\nAfter 875 litres",
+      ),
+    });
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page
+    .getByLabel("Question", { exact: true })
+    .fill(
+      "How much did weekly freshwater use in the rooftop greenhouse decrease?",
+    );
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText("Decrease of 375 litres (30%)")).toBeVisible();
+  await page.getByLabel("Show source 1").click();
+  await expect(page.getByRole("blockquote")).toContainText("875 litres");
+  await page.reload();
+  await expect(page.getByText("Calculated from your document")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByLabel("Export chat").click();
+  expect(await readFile(await (await download).path(), "utf8")).toContain(
+    "375 litres (30%)",
+  );
+  expect(calls).toBe(0);
+});
