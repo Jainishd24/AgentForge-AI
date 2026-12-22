@@ -29,6 +29,13 @@ export function transcript(chat: Conversation) {
       for (const quote of message.quotes ?? [])
         lines.push(quote.text + " [" + quote.source + "]", "");
     if (message.text) lines.push(message.text, "");
+    if (message.audit)
+      lines.push(
+        message.audit === "confirmed"
+          ? "Reviewer confirmed selected percentages and average."
+          : "Local calculation only. No reviewer confirmation.",
+        "",
+      );
     if (message.status === "stopped") lines.push("(Stopped)", "");
     if (message.note) lines.push(message.note, "");
     message.sources?.forEach((source, i) => {

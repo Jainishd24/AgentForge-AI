@@ -22,6 +22,14 @@ Start a second chat, then switch back to the first. Each chat keeps its own docu
 
 For a question about a change, Ask AI and Agents first check for a single matching pair of adjacent **Before** and **After** lines with compatible units. For example, a reduction from 1,250 litres to 875 litres gives **375 litres (30%)**. The browser computes the difference and percentage from the starting value and links to the passage. This path consumes no model requests. A zero baseline has no defined percentage change. Unrecognised formats and ambiguous requests use ordinary retrieval and generation.
 
+### Rank results across pages
+
+Try **Rank the top five experiments by percentage reduction, explain their strategies and calculate the average.** Ranking runs before overview generation. The browser checks readable pages for compatible labelled measurements, orders results by the unrounded percentage and computes the arithmetic mean. Each selected result links to its source. Ties share a rank. Earlier pages break cutoff ties unless the question asks to include ties.
+
+Use **bottom three**, **above 50%**, or **in ascending order** to change the selection or presentation. The default metric treats a decrease as an improvement. Ask for percentage increases when higher is better. This works best with one experiment per PDF page. Strategy text is extracted from the page and does not prove causation.
+
+In Agents mode, up to five selected passages and the computed figures can go to the reviewer for a separate arithmetic check. The browser handles the ordering across the full document. Larger result sets stay local, and the table remains available if the reviewer cannot confirm it.
+
 ## Multi-agent document chat
 
 Open the [sample report](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind), select **Agents** beside **Ask AI**, and ask **How much did energy output increase?** The [server orchestrator](lib/ai/team.ts) runs three specialized model calls in sequence.

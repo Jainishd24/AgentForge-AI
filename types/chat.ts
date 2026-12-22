@@ -23,6 +23,7 @@ export type Message = {
     | "no-match"
     | "calculated"
     | "overview";
+  audit?: "checking" | "confirmed" | "unconfirmed";
   team?: boolean;
   stage?: string;
   note?: string;

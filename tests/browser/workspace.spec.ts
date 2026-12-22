@@ -218,15 +218,13 @@ test("a measured change is cited and exported without contacting a provider", as
     await route.abort();
   });
   await page.goto("/dashboard");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "Garden.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from(
-        "Rooftop greenhouse weekly freshwater use\nBefore 1,250 litres\nAfter 875 litres",
-      ),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "Garden.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "Rooftop greenhouse weekly freshwater use\nBefore 1,250 litres\nAfter 875 litres",
+    ),
+  });
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page
     .getByLabel("Question", { exact: true })
@@ -245,4 +243,34 @@ test("a measured change is cited and exported without contacting a provider", as
     "375 litres (30%)",
   );
   expect(calls).toBe(0);
+});
+
+test("an unavailable reviewer cannot erase a ranked answer", async ({
+  page,
+}) => {
+  await page.route("**/api/chat", async (route) => {
+    const data = route.request().postDataJSON();
+    expect(data.audit.average).toBe("75.00%");
+    await route.fulfill({ status: 429, json: { error: "busy" } });
+  });
+  await page.goto("/dashboard");
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "Metrics.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(
+        "Service times\nDesk staff introduced a ticket system.\nBefore 20 minutes\nAfter 5 minutes",
+      ),
+    });
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page
+    .getByLabel("Question", { exact: true })
+    .fill("Rank all experiments in a table by percentage reduction");
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText(/Local calculation only/)).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("tbody")).toContainText("75.00%");
+  await page.getByLabel("Show source 1").click();
+  await expect(page.getByRole("blockquote")).toContainText("Before 20 minutes");
 });

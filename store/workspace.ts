@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Conversation, Message, SourceFile } from "@/types/chat";
 import { FALLBACK, MAX_QUESTION, SAMPLE_NAME } from "@/lib/document/limits";
 import { selectQuotes } from "@/lib/document/quotes";
+import { rankDocument } from "@/lib/document/ranking";
 import { overview, wantsOverview } from "@/lib/document/overview";
 import { measurementChange } from "@/lib/document/change";
 import { retrieve } from "@/lib/document/retriever";
@@ -49,7 +50,12 @@ export const useWorkspace = create<State>((set, get) => ({
           for (const chat of chats) {
             for (const [index, message] of chat.messages.entries()) {
               const previous = chat.messages[index - 1];
+              if (message.audit === "checking") message.audit = "unconfirmed";
               if (message.status === "writing") {
+                if (message.audit) {
+                  message.status = "calculated";
+                  continue;
+                }
                 message.status = message.quotes?.length ? "quoted" : "stopped";
                 if (message.status === "quoted") message.text = "";
               }
@@ -204,22 +210,26 @@ export async function ask(
     role: "user",
     text: question,
   };
+  const ranking =
+    chat.file && !searchOnly ? rankDocument(chat.file, question) : undefined;
   const table =
-    chat.file && !searchOnly && wantsOverview(question)
+    chat.file && !ranking && !searchOnly && wantsOverview(question)
       ? overview(chat.file)
       : undefined;
-  const sources =
-    chat.file && !table
+  const sources = ranking
+    ? ranking.sources
+    : chat.file && !table
       ? retrieve(chat.file.chunks, question, earlier.at(-2)?.text)
       : undefined;
   const answer: Message = {
     id: crypto.randomUUID(),
     role: "assistant",
-    text: "",
-    team: team && !!sources?.length,
+    text: ranking?.text ?? "",
+    audit: ranking?.audit && team ? "checking" : undefined,
+    team: !ranking && team && !!sources?.length,
     sources,
     quotes:
-      sources?.length && !searchOnly
+      !ranking && sources?.length && !searchOnly
         ? selectQuotes(sources, question)
         : undefined,
     status: "writing",
@@ -242,6 +252,28 @@ export async function ask(
   // Also bound browser waits when a connection stalls outside the API route.
   const deadline = AbortSignal.timeout(sources && !team ? 32_000 : 55_000);
   try {
+    if (ranking) {
+      if (!ranking.audit || !team)
+        return patch({
+          status: ranking.sources.length ? "calculated" : "no-match",
+        });
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: question,
+          sources,
+          team: true,
+          audit: ranking.audit,
+        }),
+        signal: AbortSignal.any([request.signal, deadline]),
+      });
+      const verdict = await readAnswer(response, () => {});
+      return patch({
+        status: "calculated",
+        audit: verdict === "confirmed" ? "confirmed" : "unconfirmed",
+      });
+    }
     if (table) return patch({ text: table, status: "overview" });
     if (sources && !sources.length)
       return patch({ text: FALLBACK, status: "no-match" });
@@ -278,6 +310,7 @@ export async function ask(
     );
     patch({ status: undefined, quotes: undefined });
   } catch (error) {
+    if (ranking) return patch({ status: "calculated", audit: "unconfirmed" });
     if (request.signal.aborted)
       return patch({ status: "stopped", quotes: undefined });
     if (answer.quotes?.length) return patch({ text: "", status: "quoted" });

@@ -65,6 +65,17 @@ export async function runTeam(
       .replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "")
       .trim();
   }
+  if (input.audit) {
+    if (input.audit.rates.length !== passages.length)
+      throw new TeamFailure("invalid_rows");
+    stage("Reviewer · Checking selected percentages");
+    const verdict = await agent(
+      'Independently verify the provided numeric results. Each percentage corresponds to the passage at the same position. Read Before and After. Reduction is (before minus after) divided by before times 100. Increase uses the opposite sign. Check the arithmetic mean using unrounded values. Allow 0.01 percentage point rounding tolerance. Only audit the selected rows, not the choice of pages. Return only JSON {"verdict":"PASS"} if every number is supported, otherwise {"verdict":"REJECT"}.',
+      { passages, results: input.audit },
+    );
+    if (!approved(verdict)) throw new TeamFailure("review_declined");
+    return "confirmed";
+  }
   stage("Researcher · Planning and selecting sources");
   const plan = selection.parse(
     structured(

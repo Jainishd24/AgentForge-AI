@@ -11,7 +11,12 @@ const input = {
   ],
 };
 const plan = '{"task":"fact","sources":[2]}';
-async function simulate(t: TestContext, answers: string[], truncate = false) {
+async function simulate(
+  t: TestContext,
+  answers: string[],
+  truncate = false,
+  payload: unknown = input,
+) {
   const calls: string[] = [];
   for (const key of [
     "OPENROUTER_API_KEY",
@@ -48,7 +53,7 @@ async function simulate(t: TestContext, answers: string[], truncate = false) {
     new Request("https://localhost/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify(payload),
     }),
   );
   const stages: string[] = [],
@@ -103,4 +108,16 @@ test("a truncated writer response is withheld even with a valid citation", async
   await assert.rejects(r.reply, /incomplete/);
   assert.deepEqual(r.shown, []);
   assert.equal(r.calls.length, 2);
+});
+test("ranked arithmetic goes straight to independent review and rejects a negative verdict", async (t) => {
+  const request = {
+    ...input,
+    sources: [{ page: 7, text: "Before 100 kg\nAfter 30 kg" }],
+    audit: { metric: "reduction", rates: ["70.00%"], average: "70.00%" },
+  };
+  const r = await simulate(t, ['{"verdict":"REJECT"}'], false, request);
+  await assert.rejects(r.reply, /incomplete/);
+  assert.equal(r.calls.length, 1);
+  assert.match(r.calls[0], /70.00%/);
+  assert.deepEqual(r.shown, []);
 });
