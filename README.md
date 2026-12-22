@@ -1,81 +1,87 @@
 # AgentForge AI
 
-**Ask a question, read the answer, and check the exact passage it came from.**
+**Ask questions about a document, check the cited pages, and compare measurements across a report.**
 
-AgentForge AI is a document chat workspace for PDFs, Markdown, and plain text. It uses retrieval-augmented generation (RAG) to answer questions with numbered sources. You can also search a document or build a page-by-page table without waiting for a model.
+[Try the sample PDF](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind) · [Open the workspace](https://multi-agent-ai-rust.vercel.app/) · [Run locally](#run-locally) · [Explore the tests](tests)
 
-[**Live demo**](https://multi-agent-ai-rust.vercel.app/) · [**Try the sample PDF**](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind) · [View the original report](public/Wind-farm-review.pdf)
+AgentForge AI is a document chat workspace built with Next.js, TypeScript, LangChain and OpenRouter. Choose a streaming answer, ask three agents to research and review it, or search the original text directly. For structured measurements, the browser calculates changes and rankings so you can trace each result back to its inputs.
 
-## Try it in a minute
+## Try it in one minute
 
-Open the [three-page wind farm report](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind) in the workspace. No sign-up or personal document is needed.
+Open the [wind farm demo](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind). It loads a fictional [three-page report](public/Wind-farm-review.pdf) without a sign-up or upload.
 
-| Mode | Try this prompt | What to check |
+| Mode | Ask | Check the result |
 | --- | --- | --- |
-| Ask AI | How much did energy output increase? | Open the source on **page 2**. Output rose from 50 to 59 GWh, an **18%** increase. |
-| Search | What caused downtime? | **Page 3** describes a gearbox inspection and six hours of downtime. |
-| Ask AI | Create a table summarizing the entire document. | The overview includes one row for each of the three readable pages. |
+| **Ask AI** | How much did energy output increase? | Open the citation on page 2. Annual output rose from 50 to 59 GWh, an **18% increase**. |
+| **Agents** | How much did energy output increase? | Follow the research, writing and review stages. Compare the reviewed answer with the same source. |
+| **Search** | What caused downtime? | Page 3 describes a gearbox inspection and six hours of downtime. |
+| **Ask AI** | Create a table summarizing the entire document. | Check that all three readable pages appear in the table. |
 
-Start a second chat, then switch back to the first. Each chat keeps its own document and messages. **Export** saves the conversation and its sources as a text file.
+Page 2 also flags a limitation. Wind conditions varied between periods. The figures establish the size of the change, but the trial alone cannot establish its cause.
 
-## Document calculations
+Start a **New chat** to work with another file or chat without one. Each conversation keeps its own messages and sources. Switch between light and dark themes, copy individual answers, or **Export** the conversation and cited passages as a text file.
 
-For a question about a change, Ask AI and Agents first check for a single matching pair of adjacent **Before** and **After** lines with compatible units. For example, a reduction from 1,250 litres to 875 litres gives **375 litres (30%)**. The browser computes the difference and percentage from the starting value and links to the passage. This path consumes no model requests. A zero baseline has no defined percentage change. Unrecognised formats and ambiguous requests use ordinary retrieval and generation.
+## How an answer reaches the screen
 
-### Rank results across pages
+![Document processing from upload and page splitting to local search, overviews and cited AI answers](docs/document-flow.svg)
 
-Try **Rank the top five experiments by percentage reduction, explain their strategies and calculate the average.** Ranking runs before overview generation. The browser checks readable pages for compatible labelled measurements, orders results by the unrounded percentage and computes the arithmetic mean. Each selected result links to its source. Ties share a rank. Earlier pages break cutoff ties unless the question asks to include ties.
+### Retrieval and generation
 
-Use **bottom three**, **above 50%**, or **in ascending order** to change the selection or presentation. The default metric treats a decrease as an improvement. Ask for percentage increases when higher is better. This works best with one experiment per PDF page. Strategy text is extracted from the page and does not prove causation.
+1. **Preserve page numbers.** The [upload route](app/api/upload/route.ts) accepts PDF, Markdown and plain text. [pdf2json extracts selectable text](lib/document/extract.ts) while preserving the original page numbers, including gaps left by blank pages.
+2. **Split each page separately.** LangChain’s [RecursiveCharacterTextSplitter](lib/document/splitter.ts) targets 1,100 characters per passage with 160 characters of overlap. Each PDF passage belongs to one page.
+3. **Find evidence in the browser.** [BM25](lib/document/retriever.ts) ranks up to five distinct matches. Search displays the passages directly. If a synonym misses a match, try a name or phrase from the source.
+4. **Stream the answer.** For ordinary Ask AI questions, the [server route](app/api/chat/route.ts) validates inputs with Zod and sends the question, recent context and selected evidence to OpenRouter. The [stream reader](lib/stream.ts) updates the answer as text arrives.
 
-In Agents mode, up to five selected passages and the computed figures can go to the reviewer for a separate arithmetic check. The browser handles the ordering across the full document. Larger result sets stay local, and the table remains available if the reviewer cannot confirm it.
+A five-passage search can miss entire sections of a long report. For a full-document table, the [overview builder](lib/document/overview.ts) instead selects text from every readable PDF page, or each passage for text and Markdown files.
 
-## Multi-agent document chat
+### What the agents check
 
-Open the [sample report](https://multi-agent-ai-rust.vercel.app/dashboard?sample=wind), select **Agents** beside **Ask AI**, and ask **How much did energy output increase?** The [server orchestrator](lib/ai/team.ts) runs three specialized model calls in sequence.
+The [agent workflow](lib/ai/team.ts) runs up to three sequential calls through `openrouter/free` within a shared 50-second deadline. The roles have different instructions and may use the same underlying model.
 
-| Agent | Input and decision |
+| Role | Responsibility |
 | --- | --- |
-| Research planner | Classifies the question and selects passage IDs from up to five BM25 matches. |
-| Writer | Receives the task and selected evidence, then drafts an answer using the original passage IDs. |
-| Reviewer | Checks the draft against the question and evidence, including figures and units. Only a passing draft with valid citation IDs is released. |
+| Research planner | Classify the question and select relevant passage IDs from the search results. |
+| Writer | Draft an answer using only the selected evidence and cite its original IDs. |
+| Reviewer | Check the draft against the evidence, including claims, figures and units. Accept or reject it. |
 
-The browser shows progress and a local quote while the team works. If review fails, the quote remains available. A review can miss errors, so open the cited source to confirm important details. General chat, local search and full-document tables bypass the team.
+The server checks citation IDs against the selected passages and releases a reviewed draft only after it passes. Review can still miss errors. Open the numbered citations to verify important claims.
 
-**Agents** uses up to three requests through `openrouter/free` under a shared 50-second deadline. The same underlying model may serve multiple roles. Each call shares the relevant question and evidence with the selected provider. Free quota and availability vary. Disabling fallback also disables team routing unless the configured model is already `openrouter/free`. **Ask AI** remains the default for faster streaming.
+**If generation stalls or review fails**, the workspace can still show a [direct quotation](lib/document/quotes.ts) labelled **From your document**. This is source text. You can read it immediately or retry the AI answer when the provider is available.
 
-## How a question becomes an answer
+## A worked example across 20 pages
 
-![Uploaded documents become page-aware passages for local overviews, BM25 search, and cited AI answers.](docs/document-flow.svg)
+> Rank the top five experiments by percentage reduction, explain their strategies and calculate the average.
 
-### Retrieval and citations
+The [20-page regression test](tests/ranking.test.ts) uses one experiment per page. The two largest reductions are less than 0.04 percentage points apart, and four experiments tie for third. Here are the five selected rows.
 
-1. **Extract.** The [upload route](app/api/upload/route.ts) uses [pdf2json](lib/document/extract.ts) to read selectable PDF text. Blank pages retain their positions so page references stay aligned with the PDF.
-2. **Split.** LangChain’s [RecursiveCharacterTextSplitter](lib/document/splitter.ts) processes each page independently, targeting 1,100 characters per chunk with 160 characters of overlap.
-3. **Rank.** The [BM25 retriever](lib/document/retriever.ts) scores unique passages in the browser. Follow-up questions can reuse terms from the previous question. This keeps retrieval local after upload and avoids a separate vector database.
-4. **Generate.** The [chat route](app/api/chat/route.ts) validates the question, recent context, and selected passages. It calls OpenRouter on the server and streams text to the browser. Each numbered citation opens the corresponding passage.
+| Rank | Page | Before (minutes) | After (minutes) | Reduction |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 14 | 320 | 74 | 76.88% |
+| 2 | 15 | 95 | 22 | 76.84% |
+| 3 | 6 | 24 | 8 | 66.67% |
+| 3 | 7 | 36 | 12 | 66.67% |
+| 3 | 11 | 15 | 5 | 66.67% |
 
-**Why two summary paths?** A focused question benefits from a small set of relevant passages. A request for a full-document table needs broader coverage. The [overview builder](lib/document/overview.ts) visits every readable PDF page and selects text for each row. For TXT and Markdown it groups content by passage. Ordinary AI summaries use a sample of passages and may omit details.
+**Average reduction across the five experiments — 70.74%.** The [ranking code](lib/document/ranking.ts) uses unrounded percentages for ordering and averaging. Earlier pages win a tie at the cutoff. Add **“Include all ties”** to include page 19 as a sixth result.
 
-### When the model is slow or unavailable
+### Try your own measurements
 
-The workspace immediately displays a [locally selected quotation](lib/document/quotes.ts) while the model starts. If generation fails, the reader can inspect the quote, open its source, or retry. The interface labels quotes separately from generated answers. A quote may answer only part of a question.
+Save the following as `greenhouse.txt`, upload it and ask **“How much did weekly freshwater use in the rooftop greenhouse decrease?”**
 
-If no passage matches, the app asks for more specific wording. Search matches words, so a term from the document can work better than a synonym. General chat is available without a file and requires a working model.
+```text
+Rooftop greenhouse
+Weekly freshwater use
+Before 1,250 litres
+After 875 litres
+```
 
-## Technology
+The [local calculation](lib/document/change.ts) gives **375 litres**, or **30%** of the initial 1,250 litres. Use adjacent Before and After lines with matching units. A zero starting value has no defined percentage change.
 
-| Area | Tools |
-| --- | --- |
-| Interface | Next.js App Router, React, TypeScript, Tailwind CSS, shadcn/ui |
-| Workspace | Zustand, browser session storage, next-themes, React Markdown |
-| Document processing | pdf2json, LangChain text splitters, BM25 |
-| AI and streaming | OpenRouter, OpenAI-compatible SDK, Zod, Web Streams |
-| Testing and deployment | Node.js test runner, Playwright, Vercel |
+For rankings, use one clear pair per PDF page. Pages with ambiguous measurements or undefined percentages may be skipped. In Agents mode, a reviewer can check the arithmetic for up to five selected results. The browser selects the pages and keeps the table available even if review fails.
 
 ## Run locally
 
-Use Node.js 22.13 or newer and npm. The project has been tested with Node.js 24.
+Use Node.js 22.13 or newer and npm.
 
 ```bash
 git clone https://github.com/Jainishd24/AgentForge-AI.git
@@ -84,21 +90,20 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). You can upload documents, search passages, and create overview tables without an API key.
+Open [localhost:3000](http://localhost:3000/dashboard?sample=wind). Search, page tables and supported local calculations work without an API key.
 
-### Enable generated answers
+### Enable AI answers
 
-Copy [`.env.example`](.env.example) to `.env.local`, set the following values, then restart the development server.
+Copy [.env.example](.env.example) to `.env.local`, add your [OpenRouter key](https://openrouter.ai/keys) and choose a [model ID](https://openrouter.ai/models). Restart the development server.
 
-| Variable | Purpose |
-| --- | --- |
-| `OPENROUTER_API_KEY` | A server-side [OpenRouter API key](https://openrouter.ai/keys) |
-| `OPENROUTER_MODEL` | A model ID from the [OpenRouter catalogue](https://openrouter.ai/models) |
-| `OPENROUTER_DISABLE_FALLBACK` | Optional. Set to `1` to use only your configured model. |
+```dotenv
+OPENROUTER_API_KEY=your_key_here
+OPENROUTER_MODEL=openrouter/free
+```
 
-Keep credentials out of Git and never prefix them with `NEXT_PUBLIC_`. On eligible failures before the first answer text, the [provider client](lib/ai/openrouter.ts) can make one attempt through [OpenRouter’s free router](https://openrouter.ai/openrouter/free). The backup receives the same selected context. Model availability and usage limits vary.
+Keep the key server-side and out of Git. The [provider client](lib/ai/openrouter.ts) can retry eligible failures once through the free router before any answer text arrives. Free models have variable availability and quotas. Set `OPENROUTER_DISABLE_FALLBACK=1` to restrict calls to the configured model. This also disables Agents unless the configured model is `openrouter/free`.
 
-## Tests
+## Verify and deploy
 
 ```bash
 npm run check
@@ -106,18 +111,19 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm run check` runs ESLint, TypeScript, unit and API tests, and a production build. Playwright uses that build with provider credentials disabled. The [test suite](tests) covers PDF extraction, retrieval, 20-page overview tables, interrupted streams, chat isolation, export, mobile navigation, and theme persistence.
+- **Code and build checks** run ESLint, TypeScript, Node.js unit and API tests, then a production build.
+- **[Playwright tests](tests/browser)** exercise the built workspace with provider credentials disabled. They cover interactions including chat isolation, export, mobile navigation and theme persistence.
+- **Vercel** deploys the [public workspace](https://multi-agent-ai-rust.vercel.app/) from `master`. Set the server variables for each environment, redeploy after changing them and repeat the demo questions above.
 
 ## Data handling and limits
 
-- **Uploads** are limited to one file per chat, 4 MB, 250 PDF pages, and 300,000 extracted characters. Scans need OCR first. Complex layouts can affect reading order.
-- **Storage** is scoped to the browser tab when session storage is available. The server processes uploads without saving them to a document database. Export before closing the tab.
-- **Model requests** include the question, selected passages, and recent questions for document chat. General chat sends recent messages. Avoid uploading sensitive material to the public demo.
-- **Public deployments** use a per-instance request limit. The demo has no account-level authentication. Configure provider spending limits and shared rate limiting for heavier traffic.
-
-## Deployment
-
-The [live workspace](https://multi-agent-ai-rust.vercel.app/) runs on Vercel from `master`. Configure the server variables in Vercel for each environment that needs AI answers. After changing them, redeploy and run the sample questions above. For provider issues, filter function logs by `agentforge.chat` to see the failure category and available status code.
+| Area | What to expect |
+| --- | --- |
+| Files | One file per chat, up to 4 MB, 250 PDF pages and 300,000 extracted characters. Scanned PDFs need OCR first. |
+| Uploads | The server receives the file for extraction. The app has no persistent document database. |
+| Workspace | React, Tailwind CSS and shadcn/ui render the interface. [Zustand](store/workspace.ts) manages chats with tab-scoped session storage when available. Export before closing the tab. |
+| Providers | AI requests can share selected passages and recent questions with OpenRouter and its providers. General chat sends recent messages. Avoid sensitive files on the public demo. |
+| Public access | The demo has no account login and uses per-instance rate limits. For heavier traffic, configure shared rate limiting and provider spending limits. |
 
 ---
 
