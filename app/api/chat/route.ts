@@ -5,6 +5,7 @@ import {
   requestCompletion,
 } from "@/lib/ai/openrouter";
 
+import { teamResponse } from "@/lib/ai/team";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
     request.signal,
     AbortSignal.timeout(50_000),
   ]);
+  if (parsed.data.team) return teamResponse(parsed.data, signal, abort);
   try {
     const upstream = await requestCompletion(parsed.data, signal);
     if (!upstream) {

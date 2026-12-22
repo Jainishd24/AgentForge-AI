@@ -172,6 +172,7 @@ export async function ask(
   value: string,
   searchOnly = false,
   retry = false,
+  team = false,
 ) {
   const { chats, update } = useWorkspace.getState();
   const chat = chats.find((c) => c.id === id);
@@ -196,6 +197,7 @@ export async function ask(
     id: crypto.randomUUID(),
     role: "assistant",
     text: "",
+    team: team && !!sources?.length,
     sources,
     quotes:
       sources?.length && !searchOnly
@@ -219,7 +221,7 @@ export async function ask(
     }));
 
   // Also bound browser waits when a connection stalls outside the API route.
-  const deadline = AbortSignal.timeout(sources ? 32_000 : 55_000);
+  const deadline = AbortSignal.timeout(sources && !team ? 32_000 : 55_000);
   try {
     if (table) return patch({ text: table, status: "overview" });
     if (sources && !sources.length)
@@ -232,12 +234,21 @@ export async function ask(
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question, history, sources }),
+      body: JSON.stringify({
+        message: question,
+        history,
+        sources,
+        team: team || undefined,
+      }),
       signal: AbortSignal.any([request.signal, deadline]),
     });
-    await readAnswer(response, (text) => {
-      patch({ text });
-    });
+    await readAnswer(
+      response,
+      (text) => {
+        patch({ text });
+      },
+      (stage) => patch({ stage }),
+    );
     patch({ status: undefined, quotes: undefined });
   } catch (error) {
     if (request.signal.aborted)

@@ -9,6 +9,7 @@ import {
 
 export const chatSchema = z
   .object({
+    team: z.boolean().optional(),
     message: z.string().trim().min(1).max(MAX_QUESTION),
     history: z
       .array(
@@ -36,7 +37,7 @@ export const chatSchema = z
   })
   .strict();
 
-type ChatInput = z.infer<typeof chatSchema>;
+export type ChatInput = z.infer<typeof chatSchema>;
 
 export function buildMessages({
   message,
@@ -96,7 +97,11 @@ function canUseBackup(error: unknown) {
   return [404, 502, 503].includes(error.status ?? 0);
 }
 
-export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
+export async function requestCompletion(
+  input: ChatInput,
+  signal: AbortSignal,
+  agent?: { system: string; data: unknown },
+) {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   const model = process.env.OPENROUTER_MODEL?.trim();
   if (!apiKey || !model) return null;
@@ -107,7 +112,12 @@ export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
     maxRetries: 0,
     timeout: 40_000,
   });
-  const messages = buildMessages(input);
+  const messages: OpenAI.ChatCompletionMessageParam[] = agent
+    ? [
+        { role: "system", content: agent.system },
+        { role: "user", content: JSON.stringify(agent.data) },
+      ]
+    : buildMessages(input);
   const complete = async (id: string) => {
     const attempt = new AbortController();
     const canRetry =
@@ -158,6 +168,14 @@ export async function requestCompletion(input: ChatInput, signal: AbortSignal) {
       clearTimeout(timer);
     }
   };
+  if (agent) {
+    if (
+      process.env.OPENROUTER_DISABLE_FALLBACK === "1" &&
+      model !== FREE_BACKUP_MODEL
+    )
+      throw new Error("Free routing disabled");
+    return complete(FREE_BACKUP_MODEL);
+  }
   try {
     return await complete(model);
   } catch (error) {

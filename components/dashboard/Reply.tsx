@@ -80,6 +80,17 @@ export default function Reply({
           </Button>
         )}
       </div>
+      {message.team && (
+        <p className="mb-2 text-xs font-medium text-primary" aria-live="polite">
+          {writing
+            ? message.stage || "Starting agents…"
+            : quoting
+              ? "Agent review incomplete · Original evidence"
+              : !status
+                ? "Agents · Draft reviewed against sources"
+                : null}
+        </p>
+      )}
       {note && (
         <p
           className="my-2 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950"
@@ -106,7 +117,7 @@ export default function Reply({
           <p className="text-xs text-muted-foreground" role="status">
             {writing
               ? "Preparing an AI answer…"
-              : "AI unavailable · Quoted directly from the document"}
+              : "Quoted directly from the document"}
           </p>
         </div>
       )}

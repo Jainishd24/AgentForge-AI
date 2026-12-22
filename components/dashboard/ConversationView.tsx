@@ -36,6 +36,7 @@ type Props = {
 export default function ConversationView({ chat, browse, children }: Props) {
   const { file, id, messages } = chat;
   const [draft, setDraft] = useState("");
+  const [team, setTeam] = useState(false);
   const [search, setSearch] = useState(false);
   const [preview, setPreview] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -58,7 +59,7 @@ export default function ConversationView({ chat, browse, children }: Props) {
     if (writing || !text.trim()) return;
     setDraft("");
     follow.current = true;
-    void ask(id, text, search);
+    void ask(id, text, search, false, !!file && team);
     input.current?.focus();
   }
   return (
@@ -208,7 +209,13 @@ export default function ConversationView({ chat, browse, children }: Props) {
                     i === messages.length - 1
                       ? () => {
                           follow.current = true;
-                          void ask(id, messages[i - 1].text, false, true);
+                          void ask(
+                            id,
+                            messages[i - 1].text,
+                            false,
+                            true,
+                            m.team,
+                          );
                         }
                       : undefined
                   }
@@ -252,7 +259,7 @@ export default function ConversationView({ chat, browse, children }: Props) {
               }
             }}
           />
-          <div className="mt-2 flex items-center gap-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Button
               type="button"
               size="icon-lg"
@@ -268,22 +275,40 @@ export default function ConversationView({ chat, browse, children }: Props) {
               <div className="flex rounded-lg bg-muted p-1">
                 <Button
                   type="button"
-                  variant={search ? "ghost" : "outline"}
+                  variant={search || team ? "ghost" : "outline"}
                   size="sm"
-                  aria-pressed={!search}
-                  onClick={() => setSearch(false)}
+                  aria-pressed={!search && !team}
+                  onClick={() => {
+                    setSearch(false);
+                    setTeam(false);
+                  }}
                 >
-                  <Sparkles />
+                  <Sparkles className="hidden md:block" />
                   Ask AI
+                </Button>
+                <Button
+                  type="button"
+                  variant={team ? "outline" : "ghost"}
+                  size="sm"
+                  aria-pressed={team}
+                  onClick={() => {
+                    setTeam(true);
+                    setSearch(false);
+                  }}
+                >
+                  Agents
                 </Button>
                 <Button
                   type="button"
                   variant={search ? "outline" : "ghost"}
                   size="sm"
                   aria-pressed={search}
-                  onClick={() => setSearch(true)}
+                  onClick={() => {
+                    setSearch(true);
+                    setTeam(false);
+                  }}
                 >
-                  <Search />
+                  <Search className="hidden md:block" />
                   Search
                 </Button>
               </div>
@@ -319,9 +344,11 @@ export default function ConversationView({ chat, browse, children }: Props) {
           </div>
         </form>
         <p className="mx-auto mt-2 text-center text-xs text-muted-foreground">
-          {file && search
-            ? "Search runs in this tab without an AI request."
-            : "AI can make mistakes. Check the sources before relying on an answer."}
+          {file && team
+            ? "Three free AI calls select sources, draft and review. This can take longer."
+            : file && search
+              ? "Search runs in this tab without an AI request."
+              : "AI can make mistakes. Check the sources before relying on an answer."}
         </p>
       </div>
     </>

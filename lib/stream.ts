@@ -3,6 +3,7 @@ export class ChatError extends Error {}
 export async function readAnswer(
   response: Response,
   update: (text: string) => void,
+  progress?: (stage: string) => void,
 ) {
   if (!response.ok) {
     const json = await response.json().catch(() => null);
@@ -26,6 +27,7 @@ export async function readAnswer(
       partial = lines.pop()!;
       for (const line of lines) {
         const event = JSON.parse(line);
+        if (typeof event.stage === "string") progress?.(event.stage);
         if (event.error) throw new ChatError(event.error);
         if (event.done && text.trim()) return text;
         if (typeof event.token === "string") {
